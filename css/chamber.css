@@ -492,9 +492,12 @@ a.member-tile__name:hover { color: var(--green); }
 
 /* ── month calendar grid ── */
 .cal-head { font-family: var(--display); font-size: 1.5rem; color: var(--green-deep); margin-bottom: var(--s-4); }
-.cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: var(--r-md); overflow: hidden; }
+/* minmax(0,1fr), not 1fr: a 1fr column will not shrink below its longest
+   unbroken line, so one long title ("Pass on the Glamour: …") pushed Wed–Sat
+   off the side on a desktop (Felicia/Diana, Nov 30 2026). */
+.cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: var(--r-md); overflow: hidden; }
 .cal-dow { background: var(--green-deep); color: #fff; text-align: center; padding: 8px 0; font-size: .72rem; font-family: var(--mono); letter-spacing: .1em; text-transform: uppercase; }
-.cal-cell { background: var(--paper); min-height: 96px; padding: 6px; display: flex; flex-direction: column; gap: 4px; }
+.cal-cell { background: var(--paper); min-height: 96px; padding: 6px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .cal-cell--empty { background: var(--cream); }
 .cal-day { font-family: var(--display); font-weight: 600; color: var(--slate-mid); font-size: .9rem; }
 .cal-event { font-size: .72rem; background: var(--leaf-soft); color: var(--green-deep); padding: 3px 6px; border-radius: 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-left: 2px solid var(--green); }

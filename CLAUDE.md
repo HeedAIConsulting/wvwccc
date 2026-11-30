@@ -329,6 +329,21 @@ admin/groups, admin/events, member/group and member/event (tested in
   event order ("Greeter, Floater"); Ambassadors are not emailed
   (`confirm: false`); anyone who already RSVP'd is skipped.
 
+## Blurb fonts and the desktop calendar (Nov 30 2026)
+
+- **The home-page blurb has Font and Colour** (Diana, via Felicia), the same
+  controls as Full details: Admin → Events → the blurb toolbar. `js/rich-editor.js`
+  wires `data-rt-font` / `data-rt-color` wherever they are present.
+- **`sanitizeRichStyle` turns quotes into single quotes.** A font with a space
+  (Times New Roman, Courier New, Hanken Grotesk) arrives as
+  `font-family: &quot;…&quot;` and used to be cut to `font-family:&quot` on
+  save, in Full details too. One past event (Summit Intensive Outpatient, Jul
+  31) had been hit; left alone.
+- **Calendar view on a desktop** (`.cal-grid`) uses `repeat(7, minmax(0, 1fr))`
+  and `.cal-cell { min-width: 0 }`. With plain `1fr` a long title ("Pass on the
+  Glamour…") held its column open and Wed–Sat fell off the side.
+  `chamber.css?v=20261130a`.
+
 ## Receipts that do not arrive
 
 Email goes out through Resend. A customer's receipt that bounces, is

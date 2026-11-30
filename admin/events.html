@@ -168,9 +168,14 @@
                 <button type="button" data-rt="bold" title="Bold" style="font-weight:800;min-width:30px">B</button>
                 <button type="button" data-rt="italic" title="Italic" style="font-style:italic;min-width:30px">I</button>
                 <button type="button" data-rt="underline" title="Underline" style="text-decoration:underline;min-width:30px">U</button>
+                <select data-rt-font class="admin-select" title="Font — select the words first" style="max-width:130px">
+                  <option value="">Font…</option><option value="Arial, sans-serif">Arial</option><option value="'Times New Roman', serif">Times New Roman</option><option value="Georgia, serif">Georgia</option><option value="'Hanken Grotesk', sans-serif">Hanken (site)</option>
+                </select>
                 <select data-rt-size class="admin-select" title="Text size" style="max-width:100px">
                   <option value="">Size…</option><option value="0.85rem">Small</option><option value="0.95rem">Normal</option><option value="1.1rem">Large</option>
                 </select>
+                <label title="Text colour — select the words first, then pick a colour" style="display:inline-flex;align-items:center;gap:4px;cursor:pointer">Colour
+                  <input type="color" data-rt-color value="#1b3326" style="width:34px;height:30px;padding:2px;border:1px solid var(--line,#ddd);border-radius:6px;cursor:pointer"></label>
                 <button type="button" data-rt-link title="Select the words first, then press this to link them">🔗 Link</button>
                 <button type="button" data-rt="removeFormat" title="Clear formatting">⌫ Clear</button>
               </div>

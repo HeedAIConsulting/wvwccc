@@ -2432,8 +2432,14 @@ async function ensureEventsSeeded() {
 const RICH_TAGS = new Set(['a', 'b', 'strong', 'i', 'em', 'u', 's', 'p', 'div', 'br', 'ul', 'ol', 'li', 'h3', 'h4', 'span', 'blockquote']);
 function sanitizeRichStyle(s) {
   const out = [];
-  for (const decl of String(s || '').split(';')) {
-    const m = decl.match(/^\s*(color|background-color|font-size|font-family|text-align|font-weight|font-style|text-decoration)\s*:\s*([^;<>"'{}]{1,90}?)\s*$/i);
+  /* A font with a space in its name arrives quoted, and the browser writes
+     the quotes as &quot; — which split on ";" into "font-family:&quot" and
+     lost the font (Times New Roman, Courier New, Hanken Grotesk; Nov 30
+     2026, when the blurb got a font picker). Quotes become single quotes,
+     which are safe inside the double-quoted style attribute we write. */
+  const src = String(s || '').replace(/&quot;|&#0*34;|&#x0*22;|"/gi, "'").replace(/&#0*39;|&#x0*27;|&apos;/gi, "'");
+  for (const decl of src.split(';')) {
+    const m = decl.match(/^\s*(color|background-color|font-size|font-family|text-align|font-weight|font-style|text-decoration)\s*:\s*([^;<>"{}]{1,90}?)\s*$/i);
     if (m && !/url\s*\(|expression|javascript|@import/i.test(m[2])) out.push(m[1].toLowerCase() + ':' + m[2]);
   }
   return out.join(';');
