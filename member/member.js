@@ -538,7 +538,7 @@ window.MemberPortal = (function () {
     const renderLogo = () => {
       if (!logoPrev) return;
       logoPrev.innerHTML = logoUrl
-        ? `<img src="${esc(logoUrl)}" alt="logo" style="width:90px;height:90px;border-radius:12px;object-fit:cover"><br>${removeBtn('data-rmlogo', 'Remove')}`
+        ? `<img src="${esc(logoUrl)}" alt="logo" style="width:90px;height:90px;border-radius:12px;object-fit:contain;background:#fff;padding:3px;box-sizing:border-box;border:1px solid #e4dcc8"><br>${removeBtn('data-rmlogo', 'Remove')}`
         : '<span class="member-tile__meta">No logo yet</span>';
       logoPrev.querySelector('[data-rmlogo]')?.addEventListener('click', () => {
         logoUrl = ''; if (logoInput) logoInput.value = ''; renderLogo();
