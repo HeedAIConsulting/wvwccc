@@ -165,6 +165,15 @@ window.Chamber = (function () {
 
   // Resolve the image for directory cards + the profile sidebar. The member
   // picks logo vs. their (team) photo; fall back to whatever image exists.
+  // A member's logo is shown whole on white, never cropped to a square: wide
+  // logos lost their sides under object-fit:cover (Felicia, CitySide, Dec 8 2026).
+  // Photos (team headshot, gallery) still fill their frame.
+  function imgFit(src, m) {
+    return src && m && src === (m.logo || '')
+      ? 'object-fit:contain;background:#fff;padding:3px;box-sizing:border-box'
+      : 'object-fit:cover';
+  }
+
   function cardImage(m) {
     const logo = m.logo || '';
     const person = (Array.isArray(m.team) && m.team[0] && m.team[0].photo) || '';
@@ -189,7 +198,7 @@ window.Chamber = (function () {
     const since = memberSince(m.joinDate);
     const photo = cardImage(m);
     const seal = photo
-      ? `<div class="member-tile__seal" style="padding:0;overflow:hidden"><img src="${esc(photo)}" alt="${esc(m.name || '')} logo" loading="lazy" style="width:100%;height:100%;object-fit:cover"></div>`
+      ? `<div class="member-tile__seal" style="padding:0;overflow:hidden"><img src="${esc(photo)}" alt="${esc(m.name || '')} logo" loading="lazy" style="width:100%;height:100%;${imgFit(photo, m)}"></div>`
       : `<div class="member-tile__seal">${esc(m.seal || (m.name || '?')[0])}</div>`;
     return `
       <article class="card card--hover member-tile">
@@ -1561,7 +1570,7 @@ window.Chamber = (function () {
       form.insertAdjacentElement('afterend', panel);
     }
     const card = (m) => `<a class="card" href="${m.slug ? '/members/' + m.slug : 'members/profile.html?id=' + encodeURIComponent(m.id)}" style="display:flex;gap:12px;align-items:center;text-decoration:none;padding:12px">
-        ${m.logo ? `<img src="${esc(m.logo)}" alt="" style="width:46px;height:46px;border-radius:10px;object-fit:cover;flex:none">` : `<span class="member-tile__seal" style="width:46px;height:46px;flex:none">${esc(m.seal || m.name[0])}</span>`}
+        ${m.logo ? `<img src="${esc(m.logo)}" alt="" style="width:46px;height:46px;border-radius:10px;${imgFit(m.logo, m)};flex:none">` : `<span class="member-tile__seal" style="width:46px;height:46px;flex:none">${esc(m.seal || m.name[0])}</span>`}
         <span><strong>${esc(m.name)}</strong><br><span class="member-tile__meta">${esc(m.category || m.group || '')}${m.neighborhood ? ' · ' + esc(m.neighborhood) : ''}</span></span></a>`;
 
     form.addEventListener('submit', async (e) => {
@@ -1681,7 +1690,7 @@ window.Chamber = (function () {
             const m = spotlight.member;
             const photo = m.logo || (m.photos && m.photos[0]) || '';
             const seal = photo
-              ? `<div class="member-tile__seal" style="padding:0;overflow:hidden"><img src="${esc(photo)}" alt="${esc(m.name)} logo" style="width:100%;height:100%;object-fit:cover"></div>`
+              ? `<div class="member-tile__seal" style="padding:0;overflow:hidden"><img src="${esc(photo)}" alt="${esc(m.name)} logo" style="width:100%;height:100%;${imgFit(photo, m)}"></div>`
               : `<div class="member-tile__seal">${esc(m.seal || m.name[0])}</div>`;
             const href = m.slug ? '/members/' + m.slug : 'members/profile.html?id=' + encodeURIComponent(m.id);
             hero.innerHTML = `
@@ -2068,7 +2077,7 @@ window.Chamber = (function () {
     ].filter(Boolean).map(([k, v]) => `<li><span class="member-tile__meta">${esc(k)}</span><br>${esc(v)}</li>`).join('');
     const primaryImg = cardImage(m);
     const seal = primaryImg
-      ? `<img src="${esc(primaryImg)}" alt="${esc(m.name)}" style="width:120px;height:120px;border-radius:var(--r-lg);object-fit:cover;margin:0 auto var(--s-4);box-shadow:var(--sh-sm)">`
+      ? `<img src="${esc(primaryImg)}" alt="${esc(m.name)}" style="width:120px;height:120px;border-radius:var(--r-lg);${imgFit(primaryImg, m)};margin:0 auto var(--s-4);box-shadow:var(--sh-sm)">`
       : `<div class="member-tile__seal" style="width:100px;height:100px;font-size:2.8rem;margin:0 auto var(--s-4)">${esc(m.seal || m.name[0])}</div>`;
     const fullAddr = [m.address, m.city, m.state].filter(Boolean).join(', ');
     const contactRows = [
@@ -3680,7 +3689,7 @@ window.Chamber = (function () {
   const DINING_RE = /restaurant|dining|food|caf[eé]|bakery|steak|grill|eatery|coffee|catering|\bbar\b|brewery|deli|pizza|cuisine|kitchen|bistro|diner|\bpub\b|juice|dessert|ice ?cream|hoagie|sandwich|taco|sushi|bbq|churrasc/i;
   function diningCard(m) {
     const seal = m.logo
-      ? `<img src="${esc(m.logo)}" alt="" loading="lazy" style="width:64px;height:64px;border-radius:12px;object-fit:cover">`
+      ? `<img src="${esc(m.logo)}" alt="" loading="lazy" style="width:64px;height:64px;border-radius:12px;${imgFit(m.logo, m)}">`
       : `<div class="member-tile__seal">${esc(m.seal || m.name[0])}</div>`;
     const phoneDigits = (m.phone || '').replace(/[^\d]/g, '');
     const tags = (m.tags || []).slice(0, 4).map((t) => `<span class="chip">${esc(t)}</span>`).join('');

@@ -1396,7 +1396,7 @@ window.Admin = (function () {
       const msgEl = ov.querySelector('[data-msg]');
       const drawLogo = () => {
         logoPrev.innerHTML = logoUrl
-          ? `<img src="${esc(logoUrl)}" alt="logo" style="width:100%;height:100%;object-fit:cover" />`
+          ? `<img src="${esc(logoUrl)}" alt="logo" style="width:100%;height:100%;object-fit:contain;background:#fff" />`
           : '<span class="sub" style="font-size:.62rem;text-align:center;line-height:1.2;padding:4px">No logo</span>';
       };
       drawLogo();
