@@ -380,6 +380,12 @@ test('the catch-up sends the office a receipt for each earlier sign-up, once', a
       memberId: AMBASSADOR, name: 'Early Ambassador', email: '', phone: '818-555-0100', role, points: 5, status: 'signed-up', note: '' });
   }
   sent.length = 0;
+  /* The backfill is a once-ever job guarded by a settings marker, and the dev
+     JSON store outlives the run that wrote it — so from the second `npm test`
+     onward this returned {skipped:true} and the assertion below died on an
+     undefined `filed`. Clear the marker so the test exercises the job every
+     time instead of only on a virgin store. */
+  await repo.setSetting(AMBASSADOR_RSVP_BACKFILL_KEY, '');
   const r = await backfillAmbassadorRsvps();
   await settle();
   try {

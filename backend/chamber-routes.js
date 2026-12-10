@@ -17,6 +17,7 @@ import * as llm from './llm.js';
 import * as turnstile from './turnstile.js';
 import * as email from './email.js';
 import { checkPayAllowed, notePayResult, clientIp, verifyTurnstile, guardState, resetPayGuard } from './pay-guard.js';
+import { accountLocked, noteLoginFailure, clearLoginFailures, lockoutState, resetLockouts, afterResponse } from './auth-guard.js';
 import { SOCIAL_KEYS, normalizeUrl, sanitizePrimaryImage, sanitizeTeam, buildRewritePrompt, parseRewriteResponse } from './profile-helpers.js';
 import { registerNewsletterImport } from './newsletter-import.js';
 import * as albumImport from './album-import.js';
@@ -50,16 +51,33 @@ const STATUS_OPTS = ['approved', 'pending', 'suspended', 'inactive'];
 router.post('/auth/login', async (req, res) => {
   const { email, password, remember } = req.body || {};
   if (!email || !password) return res.status(400).json({ error: 'email and password required' });
+  /* Per-ACCOUNT lockout (Dec 10 2026 audit — a prober rotating Tor exits got
+     three tries per circuit, which no per-address limit can catch). The
+     refusal is byte-identical to a wrong password: naming the lockout would
+     confirm the address exists and tell the guesser they are getting
+     somewhere. The magic link and the reset link both still work while this
+     is shut, so a member locked out by someone else's guessing still gets in.
+     See backend/auth-guard.js. */
+  if (accountLocked(email)) {
+    console.warn(`[auth] login refused — account locked (${clientIp(req)})`);
+    return res.status(401).json({ error: 'Invalid email or password.' });
+  }
   try {
     const user = await users.getUserByEmail(email);
     if (!user || user.status === 'suspended' || user.status === 'inactive') {
+      noteLoginFailure(email);
       return res.status(401).json({ error: 'Invalid email or password.' });
     }
     if (user.needsReset || user.passwordAlgo === 'unknown' || !user.passwordHash) {
       return res.status(403).json({ error: 'A password reset is required for this account.', needsReset: true });
     }
     const { ok, rehash } = auth.verifyPassword(password, user.passwordHash, user.passwordAlgo);
-    if (!ok) return res.status(401).json({ error: 'Invalid email or password.' });
+    if (!ok) {
+      const hit = noteLoginFailure(email);
+      if (hit.locked) console.warn(`[auth] account locked after ${hit.count} failed sign-ins (${clientIp(req)})`);
+      return res.status(401).json({ error: 'Invalid email or password.' });
+    }
+    clearLoginFailures(email);   // a correct password ends the run
     if (rehash) { try { await users.updatePassword(email, rehash); } catch (e) { console.error('rehash failed', e.message); } }
     users.setLastLogin(email).catch(() => {});
     user.role = auth.effectiveRole(user.email, user.role);   // elevate super-admins
@@ -80,7 +98,13 @@ router.post('/auth/forgot', async (req, res) => {
   // NB: keep the address in `addr` — `email` is the imported mail module.
   const addr = String((req.body && req.body.email) || '').trim().toLowerCase();
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(addr)) return res.status(400).json({ error: 'Enter a valid email address.' });
-  try {
+  /* Answer BEFORE the lookup and the send, so an address with an account and
+     one without take the same time. They have always returned the same
+     sentence; they did not take the same time (~200ms against ~4ms in the
+     logs), which told a watcher exactly what the wording refuses to.
+     Dec 10 2026 audit. */
+  res.json({ ok: true, message: 'If an account exists for that email, password-reset instructions are on the way.' });
+  afterResponse(async () => {
     const user = await users.getUserByEmail(addr);
     if (user) {
       const token = auth.signResetToken(addr);
@@ -97,8 +121,7 @@ router.post('/auth/forgot', async (req, res) => {
       if (result && result.skipped) console.warn('[auth/forgot] email provider not configured — reset link NOT sent for', addr);
       else if (result && result.ok === false) console.error('[auth/forgot] reset email failed:', result.error);
     }
-  } catch (e) { console.error('[auth/forgot] error:', e.message); }
-  res.json({ ok: true, message: 'If an account exists for that email, password-reset instructions are on the way.' });
+  });
 });
 
 // Complete a password reset from the emailed link (stateless signed token).
@@ -107,7 +130,7 @@ router.post('/auth/reset', async (req, res) => {
   if (!password || String(password).length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters.' });
   const email = auth.verifyResetToken(token);
   if (!email) return res.status(400).json({ error: 'This reset link is invalid or has expired. Request a new one.' });
-  try { await users.updatePassword(email, auth.hashPassword(password)); res.json({ ok: true }); }
+  try { await users.updatePassword(email, auth.hashPassword(password)); clearLoginFailures(email); res.json({ ok: true }); }
   catch (e) { console.error('reset failed', e); res.status(500).json({ error: 'Could not reset password.' }); }
 });
 
@@ -122,7 +145,9 @@ router.post('/auth/magic/request', async (req, res) => {
     return res.json({ ok: true, message: 'If an account exists for that email, a sign-in link is on the way.' });
   }
   magicLinkCooldown.set(addr, now);
-  try {
+  // Answer first — see /auth/forgot above. Same timing leak, same fix.
+  res.json({ ok: true, message: 'If an account exists for that email, a sign-in link is on the way.' });
+  afterResponse(async () => {
     const user = await users.getUserByEmail(addr);
     if (user) {
       const token = auth.signMagicToken(addr);
@@ -137,8 +162,7 @@ router.post('/auth/magic/request', async (req, res) => {
       if (result && result.skipped) console.warn('[auth/magic] email provider not configured — link NOT sent for', addr);
       else if (result && result.ok === false) console.error('[auth/magic] email failed:', result.error);
     }
-  } catch (e) { console.error('[auth/magic] error:', e.message); }
-  res.json({ ok: true, message: 'If an account exists for that email, a sign-in link is on the way.' });
+  });
 });
 
 // Consume the link → establish a session and redirect to the right home.
@@ -148,6 +172,9 @@ router.get('/auth/magic/verify', async (req, res) => {
   try {
     const user = await users.getUserByEmail(addr);
     if (!user) return res.redirect('/auth/login.html?magic=expired');
+    // Proving you can read the account's inbox ends any lockout on it — the
+    // link is the way back in for a member somebody else guessed at.
+    clearLoginFailures(addr);
     auth.setCookie(res, auth.signSession({ email: user.email, role: user.role, memberId: user.memberId }));
     const admin = ['staff', 'admin', 'super_admin'].includes(user.role);
     res.redirect(admin ? '/admin/index.html' : '/member/index.html');
@@ -3519,6 +3546,12 @@ router.post('/groups/:slug/join', async (req, res) => {
 /* The office's own view of the card-testing breaker, and the way to reopen
    payments early. Without this the only handle on a paused checkout is a
    developer, which is exactly what this project does not do. */
+router.get('/admin/auth-guard', requireAdmin, (_req, res) => res.json({ ok: true, guard: lockoutState() }));
+router.post('/admin/auth-guard/reset', requireAdmin, (req, res) => {
+  resetLockouts();
+  console.warn(`[auth] lockouts cleared by ${req.user && req.user.sub}`);
+  res.json({ ok: true, guard: lockoutState() });
+});
 router.get('/admin/pay-guard', requireAdmin, (_req, res) => res.json({ ok: true, guard: guardState() }));
 router.post('/admin/pay-guard/reset', requireAdmin, (req, res) => {
   resetPayGuard();
