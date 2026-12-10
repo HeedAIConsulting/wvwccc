@@ -1,13 +1,24 @@
 /* Card-testing defences for /api/pay.
 
-   Dec 10 2026: AGMS disabled the Chamber's gateway. A single host
-   (105.155.87.183) had been posting tokenised cards at /api/pay two to four
-   times a second — $1.00 "Membership renewal" sales, every one failing CVV
-   REQUIRED. That is card testing: a stolen-card list is run against any
-   payment endpoint that will answer, to learn which numbers are still live.
-   Nothing was ever approved and no money moved, but the volume is what got
-   the merchant account switched off, and the Chamber cannot take a dues
-   payment, a ticket or a donation while it is off.
+   Dec 10 2026: AGMS disabled the Chamber's gateway. Tokenised cards were
+   posted at /api/pay for fourteen minutes (12:09:41-12:23:19 PST) as $1.00
+   "Membership renewal" sales: 175 attempts, 155 distinct card numbers, in
+   bursts peaking at 42 in a minute. That is card testing: a stolen-card list
+   is run against any payment endpoint that will answer, to learn which
+   numbers are still live. Nothing was approved and no money moved, but the
+   volume is what got the merchant account switched off, and the Chamber
+   cannot take a dues payment, a ticket or a donation while it is off.
+
+   Read AGMS's own transaction list before reasoning about this (it arrived
+   the same evening; the first read of it corrected two things an example
+   screenshot had suggested). The attempts were NOT all from one address:
+   most came from 105.155.87.183, but roughly one in seven came from a spread
+   of residential addresses used once each, so a per-address limit alone
+   would not have stopped it. And they did not all fail on our side for a
+   missing CVV — only 2 of 171 were CVV REQUIRED. The rest reached the
+   issuers and came back with real decline reasons, 106 of them the kind that
+   confirm a live card (Do Not Honor, Insufficient funds, Pick up card). The
+   attacker got the signal they came for; what they did not get was a charge.
 
    Why nothing stopped it. `/api/pay` has been behind a 20-per-15-minutes
    limiter since launch, and that limiter never fired once — there is not a
@@ -33,8 +44,9 @@
       they pass the threshold the route stops calling the gateway at all for a
       cooling-off period and emails the office. An approval clears the run,
       so a genuine payer fumbling their card never trips it. This is the part
-      that would have held: it caps a flood at a dozen attempts instead of the
-      hundreds that actually went through.
+      that would have held, and the only part that addresses the distributed
+      share of the flood: it caps it at a dozen attempts (about fifty seconds
+      in, on the real timeline) instead of the 171 that reached the gateway.
 
    Tuned to be far above real traffic and far below an attack: see THRESHOLDS. */
 
