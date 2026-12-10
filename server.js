@@ -9,6 +9,7 @@ import cors from 'cors';
 import helmet from 'helmet';
 import cookieParser from 'cookie-parser';
 import rateLimit from 'express-rate-limit';
+import { ipKey } from './backend/pay-guard.js';
 import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -61,11 +62,25 @@ app.use(cookieParser());
 app.use('/api/email/events', express.raw({ type: () => true, limit: '1mb' }));
 app.use(express.json({ limit: '28mb' })); // headroom for base64 uploads: images (downscaled client-side) + newsletter/event PDFs up to ~20MB
 
-// ── Rate limiting ──────────────────────────────────────────
-const apiLimiter = rateLimit({ windowMs: 60_000, max: 120, standardHeaders: true, legacyHeaders: false });
-const authLimiter = rateLimit({ windowMs: 15 * 60_000, max: 20, message: { error: 'Too many attempts. Try again later.' } });
+/* ── Rate limiting ──────────────────────────────────────────
+   Every limiter is keyed with `ipKey`, NOT express-rate-limit's default
+   `req.ip`. `trust proxy` is 1, so `req.ip` is the last X-Forwarded-For entry,
+   which in production is the Cloudflare edge that relayed the request — a
+   different address almost every time. Keyed that way none of these limiters
+   has ever fired: the card-testing flood of Dec 10 2026 ran hundreds of
+   requests through /api/pay without a single 429, and /api/auth was just as
+   open to password guessing. `ipKey` reads the real client instead
+   (backend/pay-guard.js). Do not drop it back to the default. */
+const apiLimiter = rateLimit({ windowMs: 60_000, max: 120, standardHeaders: true, legacyHeaders: false, keyGenerator: ipKey });
+const authLimiter = rateLimit({ windowMs: 15 * 60_000, max: 20, keyGenerator: ipKey, message: { error: 'Too many attempts. Try again later.' } });
+// Payments get their own, tighter budget: nobody legitimately pays the Chamber
+// six times in a quarter of an hour, and each attempt costs a gateway call.
+const payLimiter = rateLimit({
+  windowMs: 15 * 60_000, max: 6, keyGenerator: ipKey, standardHeaders: true, legacyHeaders: false,
+  message: { ok: false, error: 'Too many payment attempts. Please call the Chamber office at (818) 347-4737.' },
+});
 app.use('/api/auth', authLimiter);
-app.use('/api/pay', authLimiter);
+app.use('/api/pay', payLimiter);
 app.use('/api', apiLimiter);
 
 // ── Health check (Render) ──────────────────────────────────
