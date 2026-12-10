@@ -110,7 +110,8 @@ test('the office can reopen payments early', () => {
 });
 
 test('the thresholds sit above real Chamber traffic and below an attack', () => {
-  // The flood ran 2-4 per second. The Chamber takes a handful of payments a day.
+  // The flood ran 175 attempts in 14 minutes, peaking at 42 in one minute.
+  // The Chamber takes a handful of payments a day, nearly all approved.
   assert.ok(THRESHOLDS.globalDeclines >= 8 && THRESHOLDS.globalDeclines <= 25);
   assert.ok(THRESHOLDS.perIpDeclines >= 3);
 });

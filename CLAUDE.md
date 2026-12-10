@@ -382,18 +382,45 @@ Felicia's block predates the code: `seedFelicia` folds its start (Nov 12
 
 ## Card testing, and the limiter that never fired (Dec 10 2026)
 
-AGMS disabled the Chamber's gateway: one host (105.155.87.183) had been
-posting tokenised cards at `/api/pay` 2-4 times a second — $1.00 "Membership
-renewal" sales, every one failing CVV REQUIRED. Card testing. Nothing was
-approved and no money moved; the volume is what got the merchant account
-switched off, which took dues, tickets and donations offline with it.
+AGMS disabled the Chamber's gateway: tokenised cards were posted at
+`/api/pay` as $1.00 "Membership renewal" sales for fourteen minutes
+(12:09:41-12:23:19 PST) — 175 attempts, 155 distinct cards, bursts peaking at
+42 a minute. Card testing. Nothing was approved and no money moved; the volume
+is what got the merchant account switched off, which took dues, tickets and
+donations offline with it.
+
+**Reconciled against AGMS's own transaction list** (Eduardo sent it that
+evening; kept out of the repo, it is cardholder data). 171 of our `declined`
+order rows carry a gateway transaction and match his 171 declines one for one;
+the remaining 4 have `transaction_id` `0` and are the attempts made after the
+account was switched off. Every one of the 171 carries our own
+`payment:membership-renewal` order id and `chamber` fund tag, so nothing
+arrived by a path outside `/api/pay`. Two things in that list contradict what
+the single example screenshot had suggested, and both matter here:
+
+- **It was not one address.** Most attempts came from 105.155.87.183, but
+  about one in seven came from residential addresses used once each. Keying
+  the limiters correctly was necessary and is not sufficient; the decline
+  breaker is the control that covers a distributed flood.
+- **They were not all refused for a missing CVV** — only 2 of 171 were. The
+  rest reached the issuers: 106 came back with answers that confirm a live
+  card (Do Not Honor 58, Pick up card 20, Issuer Declined MCC 13, Insufficient
+  funds 10, CVV2 mismatch 2, AVS rejected 2, blocked first use 1) and 63 that
+  the card is dead (Account Closed 53, Expired 8, Invalid number 2). So the
+  run did yield what card testing is for. "No card was validated" was wrong;
+  "nothing was approved and no money moved" holds.
+
+The one real payment that morning was Veda Ward's $450 membership renewal at
+10:36:31 PST, approved, AVS `Y` / CVV `M`, and it is in the Pay Log. No
+genuine payment was declined in the window. The 175 junk rows all carry the
+name "ivan perez" and one Outlook address, so Pay Log needs a tidy.
 
 **`req.ip` is not the visitor.** `app.set('trust proxy', 1)` makes Express read
 the LAST `X-Forwarded-For` entry. In production the chain is
 visitor → Cloudflare → Render → us, so that entry is the Cloudflare edge that
 relayed the request, and Cloudflare answers from a different edge nearly every
 time. express-rate-limit keyed on it, so every request got a fresh counter:
-there is not one 429 in that day's logs against hundreds of attempts. The same
+there is not one 429 in that day's logs against the 175 attempts. The same
 limiter guards `/api/auth`, so password guessing was unprotected too.
 
 So every limiter now passes `keyGenerator: ipKey` (`backend/pay-guard.js`),
