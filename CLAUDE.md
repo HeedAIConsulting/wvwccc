@@ -380,6 +380,42 @@ Felicia's block predates the code: `seedFelicia` folds its start (Nov 12
 23:36 UTC) and the 18 earlier drops into her record once on production
 (`officeMailBlocks-seed-20261116`), on the first dashboard load. Tests: `office-mail-blocked.test.mjs`.
 
+## Card testing, and the limiter that never fired (Dec 10 2026)
+
+AGMS disabled the Chamber's gateway: one host (105.155.87.183) had been
+posting tokenised cards at `/api/pay` 2-4 times a second — $1.00 "Membership
+renewal" sales, every one failing CVV REQUIRED. Card testing. Nothing was
+approved and no money moved; the volume is what got the merchant account
+switched off, which took dues, tickets and donations offline with it.
+
+**`req.ip` is not the visitor.** `app.set('trust proxy', 1)` makes Express read
+the LAST `X-Forwarded-For` entry. In production the chain is
+visitor → Cloudflare → Render → us, so that entry is the Cloudflare edge that
+relayed the request, and Cloudflare answers from a different edge nearly every
+time. express-rate-limit keyed on it, so every request got a fresh counter:
+there is not one 429 in that day's logs against hundreds of attempts. The same
+limiter guards `/api/auth`, so password guessing was unprotected too.
+
+So every limiter now passes `keyGenerator: ipKey` (`backend/pay-guard.js`),
+which reads `CF-Connecting-IP`, else the **leftmost** XFF entry — the opposite
+end of the header from the one `trust proxy` reads. **Do not drop a limiter
+back to the default key.**
+
+Because a forged header buys a fresh bucket again, there is a second defence
+that ignores addresses: a **decline breaker**. Declines are counted across all
+callers in a rolling 15 minutes; past `THRESHOLDS.globalDeclines` the route
+stops calling the gateway for 30 minutes and emails the office (they take
+payment by phone meanwhile). An approval clears the run, so a member fumbling
+their expiry never trips it. Admin → `GET/POST /api/admin/pay-guard[/reset]`
+shows it and reopens early.
+
+Turnstile (`TURNSTILE_SECRET`) is the CAPTCHA AGMS asked for and is **inert
+until the secret is set**; it fails open if Cloudflare is unreachable, because
+a dead CAPTCHA closing the checkout is the same outage we just had.
+
+Tests: `backend/test/pay-guard.test.mjs` — the first one is the proxy-shape
+regression and fails against the old keying.
+
 ## One-time migrations
 
 Data corrections run once, keyed by a settings marker

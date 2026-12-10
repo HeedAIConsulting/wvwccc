@@ -16,6 +16,7 @@ import * as repo from './repo.js';
 import * as llm from './llm.js';
 import * as turnstile from './turnstile.js';
 import * as email from './email.js';
+import { checkPayAllowed, notePayResult, clientIp, verifyTurnstile, guardState, resetPayGuard } from './pay-guard.js';
 import { SOCIAL_KEYS, normalizeUrl, sanitizePrimaryImage, sanitizeTeam, buildRewritePrompt, parseRewriteResponse } from './profile-helpers.js';
 import { registerNewsletterImport } from './newsletter-import.js';
 import * as albumImport from './album-import.js';
@@ -3515,6 +3516,16 @@ router.post('/groups/:slug/join', async (req, res) => {
    comes down to the manager email. Nine groups have a named leader and no
    address, so their leader is locked out and nothing on screen said so. The
    office needs to see which, and that the email is the switch. */
+/* The office's own view of the card-testing breaker, and the way to reopen
+   payments early. Without this the only handle on a paused checkout is a
+   developer, which is exactly what this project does not do. */
+router.get('/admin/pay-guard', requireAdmin, (_req, res) => res.json({ ok: true, guard: guardState() }));
+router.post('/admin/pay-guard/reset', requireAdmin, (req, res) => {
+  resetPayGuard();
+  console.warn(`[pay] guard reset by ${req.user && req.user.sub}`);
+  res.json({ ok: true, guard: guardState() });
+});
+
 router.get('/admin/groups', requireAdmin, async (_req, res) => {
   try {
     const groups = await loadGroups();
@@ -5094,6 +5105,17 @@ async function resolveFund(b) {
 router.post('/pay', async (req, res) => {
   try {
     const b = req.body || {};
+    /* Card-testing guard (Dec 10 2026 — AGMS disabled the gateway over a flood
+       of $1 declines). Refuses before the gateway is ever called: an address
+       that has already been declined a few times, or everyone at once while
+       the breaker is open. See backend/pay-guard.js. */
+    const blocked = checkPayAllowed(req);
+    if (blocked) {
+      console.warn(`[pay] refused (${blocked.reason}) ip=${clientIp(req)}`);
+      return res.status(blocked.status).json({ ok: false, error: blocked.error });
+    }
+    const human = await verifyTurnstile(req);
+    if (!human.ok) return res.status(400).json({ ok: false, error: human.error });
     if (!b.paymentToken) return res.status(400).json({ ok: false, error: 'missing payment token' });
     if (!b.amount || Number(b.amount) <= 0) return res.status(400).json({ ok: false, error: 'invalid amount' });
     // Contact info is REQUIRED on every payment (Felicia, Aug 19 2026 call —
@@ -5224,6 +5246,30 @@ router.post('/pay', async (req, res) => {
           status: 'declined',
         });
       } catch (e) { console.error('declined-attempt log failed', e); }
+      /* Tell the guard. A run of declines across every caller is what card
+         testing looks like; past the threshold the breaker opens and the next
+         attempt never reaches the gateway. The office is told once, because a
+         closed checkout they do not know about is its own emergency. */
+      const hit = notePayResult(req, false);
+      if (hit.tripped) {
+        console.error(`[pay] decline breaker OPEN — ${hit.declines} declines, latest from ${hit.ip}`);
+        email.send({
+          to: email.notifyTo(),
+          subject: '⚠ Online payments paused automatically — repeated card declines',
+          text: [
+            `The website has refused ${hit.declines} card payments in the last 15 minutes, which is what`,
+            'a card-testing attack looks like: someone running stolen card numbers against the',
+            'payment page to see which ones still work.',
+            '',
+            'Online payment is paused until ' + hit.until.toLocaleString('en-US', { timeZone: 'America/Los_Angeles' }) + ' Pacific.',
+            'It will come back on by itself. Nothing was charged and no card was accepted.',
+            '',
+            'While it is paused, take payments over the phone at (818) 347-4737 as usual.',
+            '',
+            'If a member says they could not pay online, that is why — call them back once it lifts.',
+          ].join('\n'),
+        }).catch(() => {});
+      }
       return res.status(402).json({ ok: false, error: result.responseText || 'declined', code: result.raw.response });
     }
     // Phone, company, and the full "what this is for" description now ride on
@@ -5251,6 +5297,7 @@ router.post('/pay', async (req, res) => {
       fund, fundRouted: routed,
       status: 'paid',
     };
+    notePayResult(req, true);   // a real sale clears the decline run
     // The card is ALREADY charged past this point — a logging failure must
     // never bubble up as a payment error (the buyer would retry and get
     // double-charged) and must never leave the office blind. If the insert
