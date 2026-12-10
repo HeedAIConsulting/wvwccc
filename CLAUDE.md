@@ -416,6 +416,51 @@ a dead CAPTCHA closing the checkout is the same outage we just had.
 Tests: `backend/test/pay-guard.test.mjs` — the first one is the proxy-shape
 regression and fails against the old keying.
 
+## Login lockout is per ACCOUNT, not per address (Dec 10 2026)
+
+From the auth audit that followed the card testing. Three sessions in thirty
+days ran one script from three Tor exits (109.228.160.190, 185.220.101.17 on
+Nov 28; 23.129.64.168 on Dec 9): open the sign-in page, try three passwords
+exactly five seconds apart, request a magic link, leave. None got in, and the
+database shows no unauthorised account — but nothing would have stopped them
+continuing, because every control counted requests per ADDRESS and rotating
+circuits makes addresses free. Three tries per circuit sits under any
+per-address limit worth setting.
+
+`backend/auth-guard.js` counts failures against the **account**: ten in
+fifteen minutes shuts the password door for fifteen. The worst genuine fumble
+in a month of logs was five, so this is clear of real use.
+
+**What makes account lockout safe to ship is that it only covers the password
+door.** The emailed magic link and the reset link both still work and both
+clear the lockout, so a member locked out by someone else guessing at them
+still gets in from their inbox. Do not extend the lockout to those routes.
+A correct password clears the run too, and lockouts lift on their own.
+
+The refusal is **byte-identical to a wrong password** — same status, same
+text. Naming it would confirm the address exists and tell the guesser they
+are getting somewhere. Verified end to end: twelve wrong passwords give one
+distinct response. Admin: `GET/POST /api/admin/auth-guard[/reset]`.
+
+**`/auth/forgot` and `/auth/magic/request` answer before they work.** Both
+always returned the same sentence either way, but not in the same time: an
+address with an account awaited an email send (~200ms in the logs), one
+without replied at once (~4ms). That is how the audit established the address
+the prober was guessing has no account here. They now reply first and do the
+lookup and send in `afterResponse`. **Do not put an `await` back in front of
+the response.**
+
+Tests: `backend/test/auth-guard.test.mjs` — the first is the Tor-rotation
+scenario, the fifth is the member's way back in.
+
+### Still open from that audit
+
+- **Magic-link tokens travel in the URL**, so every sign-in link sits in
+  Render's request logs with the member's address base64 inside the JWT, and
+  leaks by `Referer`. Worth a one-time opaque token or a POST-and-redirect.
+- **`/api/link-preview?url=`** fetches an arbitrary URL server-side and the
+  scanner touched it. Not examined.
+
 ## One-time migrations
 
 Data corrections run once, keyed by a settings marker
