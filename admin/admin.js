@@ -2178,8 +2178,21 @@ window.Admin = (function () {
       }
       // Quick-search deep link (?q=) from the global search box filters the log.
       const q = (new URLSearchParams(location.search).get('q') || '').toLowerCase();
-      const shown = q ? orders.filter((o) =>
+      const matches = q ? orders.filter((o) =>
         [o.name, o.email, o.phone, o.company, o.memo, o.sku, o.kind, o.transactionId, String(o.amount)].some((v) => String(v || '').toLowerCase().includes(q))) : orders;
+      /* Declines are collapsed by default (Dec 10 2026). A card-testing run put
+         175 declined $1.00 attempts at the top of this log in fourteen minutes,
+         above the day's real payments, and the office opens this page to read
+         what came in. A declined row was never charged and has no button on it,
+         so there is nothing to act on and nothing is lost by folding them away.
+         Deliberately a permanent fold, not a one-time cleanup: the next run
+         lands the same way. Totals elsewhere already count `paid` only. */
+      const isDeclined = (o) => (o.status || 'paid') === 'declined';
+      const toggleHost = document.getElementById('declineToggle');
+      let showDeclines = false;
+      const draw = () => {
+      const hiddenCount = showDeclines ? 0 : matches.filter(isDeclined).length;
+      const shown = showDeclines ? matches : matches.filter((o) => !isDeclined(o));
       // Every non-refunded order gets a button: a gateway refund when we have a
       // transaction id, otherwise "Mark refunded" (record-only) so the log can
       // always be squared away — per Felicia, the button must never vanish.
@@ -2193,7 +2206,21 @@ window.Admin = (function () {
         <td>${statusPill(o.status || 'paid')}</td>
         <td><span class="sub">${esc(o.transactionId || '')}</span></td>
         <td>${(o.status || 'paid') === 'paid' ? `<button class="btn btn--ghost btn--sm" data-refund>${o.transactionId ? 'Refund' : 'Mark refunded'}</button>` : (o.status === 'declined' ? '<span class="sub" title="The card was never charged — any bank hold drops off on its own in a few days.">no charge</span>' : '')}</td></tr>`).join('')
-        : `<tr><td colspan="7" class="sub">${q ? 'No payments match “' + esc(q) + '” — <a href="payments.html">show all</a>.' : 'No payments yet. Transactions appear here once AGMS checkout is live.'}</td></tr>`;
+        : `<tr><td colspan="7" class="sub">${hiddenCount
+          ? (q ? 'No completed payments match “' + esc(q) + '”. ' + hiddenCount + ' declined attempt' + (hiddenCount === 1 ? '' : 's') + ' did — use the button below to show ' + (hiddenCount === 1 ? 'it' : 'them') + '.'
+               : 'No completed payments — ' + hiddenCount + ' declined attempt' + (hiddenCount === 1 ? '' : 's') + ' hidden below.')
+          : (q ? 'No payments match “' + esc(q) + '” — <a href="payments.html">show all</a>.' : 'No payments yet. Transactions appear here once AGMS checkout is live.')}</td></tr>`;
+      if (toggleHost) {
+        const declines = matches.filter(isDeclined).length;
+        toggleHost.innerHTML = declines
+          ? `<button type="button" class="btn btn--ghost btn--sm" data-declines aria-expanded="${showDeclines}"
+              title="A declined card was never charged. Nothing was taken and no money moved; any bank hold drops off on its own.">${
+              showDeclines ? 'Hide declined attempts ▴' : `Show ${declines} declined attempt${declines === 1 ? '' : 's'} ▾`}</button>`
+          : '';
+        toggleHost.querySelector('[data-declines]')?.addEventListener('click', () => { showDeclines = !showDeclines; draw(); });
+      }
+      bindRows();
+      };
       // Receipt view — everything on file for one payment, in one card.
       function openOrder(o) {
         if (document.querySelector('[data-order-view]')) return;
@@ -2224,6 +2251,7 @@ window.Admin = (function () {
         ov.addEventListener('click', (e) => { if (e.target === ov || e.target.closest('[data-x]')) close(); });
         document.body.appendChild(ov);
       }
+      function bindRows() {
       rows.querySelectorAll('tr[data-id]').forEach((tr) => {
         tr.querySelector('[data-open]')?.addEventListener('click', (e) => {
           e.preventDefault();
@@ -2250,6 +2278,8 @@ window.Admin = (function () {
           }
         });
       });
+      }
+      draw();
     } catch (e) { showAuthError(e); }
   }
 
