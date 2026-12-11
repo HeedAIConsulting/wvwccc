@@ -437,9 +437,17 @@ declines are counted over 15 minutes (`windowMs`), and three of them refuse
 that caller outright. An approval clears the run, so a member fumbling their
 expiry never trips it.
 
-Turnstile (`TURNSTILE_SECRET`) is the CAPTCHA AGMS asked for and is **inert
-until the secret is set**; it fails open if Cloudflare is unreachable, because
-a dead CAPTCHA closing the checkout is the same outage we just had.
+Turnstile on the checkout is the CAPTCHA AGMS asked for. **It has its own
+switch, `PAY_TURNSTILE=on`, and is off without it.** It first keyed off
+`TURNSTILE_SECRET` alone — but that secret was already set on production for
+the contact, RSVP and newsletter forms, so the check went live with the Dec 10
+deploy while the checkout has never rendered the widget or sent a token.
+Every real card payment from Dec 10 ~1:30 PM to Dec 11 was refused with
+"Please complete the 'I am human' check" and no box on the page (Felicia's $5
+test, Marcia Israel's payment, about a dozen attempts in the logs, none of
+them written as orders). **Do not tie it back to the site-wide secret**, and
+do not set `PAY_TURNSTILE` until the checkout mounts the widget and sends
+`turnstileToken`. It fails open if Cloudflare is unreachable.
 
 Tests: `backend/test/pay-guard.test.mjs` — the first one is the proxy-shape
 regression and fails against the old keying.

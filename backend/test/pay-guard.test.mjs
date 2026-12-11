@@ -131,8 +131,23 @@ test('Turnstile is inert until a secret is set, so shipping it cannot block a pa
   assert.equal(r.skipped, true);
 });
 
-test('with a secret set, a missing token is refused and a good one passes', async () => {
+/* Dec 11 2026: the site-wide TURNSTILE_SECRET (contact and RSVP forms) was
+   already set on production, so this check went live with the Dec 10 deploy
+   and refused every real card payment — the checkout sends no token. */
+test('the site-wide secret alone does NOT switch the check on for payments', async () => {
+  process.env.TURNSTILE_SECRET = 'site-wide-secret';
+  delete process.env.PAY_TURNSTILE;
+  try {
+    assert.equal(turnstileEnabled(), false);
+    const r = await verifyTurnstile({ headers: {}, body: { paymentToken: 'tok', amount: 5 } });
+    assert.equal(r.ok, true, 'a payment with no "I am human" token goes through');
+    assert.equal(r.skipped, true);
+  } finally { delete process.env.TURNSTILE_SECRET; }
+});
+
+test('with PAY_TURNSTILE on and a secret set, a missing token is refused and a good one passes', async () => {
   process.env.TURNSTILE_SECRET = 'test-secret';
+  process.env.PAY_TURNSTILE = 'on';
   try {
     const missing = await verifyTurnstile({ headers: {}, body: {} });
     assert.equal(missing.ok, false);
@@ -141,11 +156,12 @@ test('with a secret set, a missing token is refused and a good one passes', asyn
       async () => ({ json: async () => ({ success: true }) }),
     );
     assert.equal(good.ok, true);
-  } finally { delete process.env.TURNSTILE_SECRET; }
+  } finally { delete process.env.TURNSTILE_SECRET; delete process.env.PAY_TURNSTILE; }
 });
 
 test('Cloudflare being unreachable does not take the checkout down', async () => {
   process.env.TURNSTILE_SECRET = 'test-secret';
+  process.env.PAY_TURNSTILE = 'on';
   try {
     const r = await verifyTurnstile(
       { headers: {}, body: { turnstileToken: 'tok' } },
@@ -153,7 +169,7 @@ test('Cloudflare being unreachable does not take the checkout down', async () =>
     );
     assert.equal(r.ok, true, 'fails open — a dead CAPTCHA must not close the checkout');
     assert.equal(r.degraded, true);
-  } finally { delete process.env.TURNSTILE_SECRET; }
+  } finally { delete process.env.TURNSTILE_SECRET; delete process.env.PAY_TURNSTILE; }
 });
 
 test('a flood paced under the burst threshold still trips — it cannot sit in the gap', () => {
