@@ -16,7 +16,7 @@ import * as repo from './repo.js';
 import * as llm from './llm.js';
 import * as turnstile from './turnstile.js';
 import * as email from './email.js';
-import { checkPayAllowed, notePayResult, clientIp, verifyTurnstile, guardState, resetPayGuard } from './pay-guard.js';
+import { checkPayAllowed, notePayResult, clientIp, verifyTurnstile, turnstileEnabled, guardState, resetPayGuard } from './pay-guard.js';
 import { accountLocked, noteLoginFailure, clearLoginFailures, lockoutState, resetLockouts, afterResponse } from './auth-guard.js';
 import { SOCIAL_KEYS, normalizeUrl, sanitizePrimaryImage, sanitizeTeam, buildRewritePrompt, parseRewriteResponse } from './profile-helpers.js';
 import { registerNewsletterImport } from './newsletter-import.js';
@@ -5134,6 +5134,17 @@ async function resolveFund(b) {
   if (b.kind === 'membership') return 'chamber';
   return hint;
 }
+
+/* Whether the checkout must show the "I am human" box. The page asks rather
+   than deciding for itself, so the box and the server's check are one switch
+   (PAY_TURNSTILE). On Dec 10-11 2026 they were two: the server checked, the
+   page had no box, and every card payment was refused for a day.
+   Not under /pay/: server.js puts /api/pay behind a 6-per-15-minutes limiter,
+   and a page load must not spend one of a payer's attempts. */
+router.get('/pay-human-check', (_req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.json({ required: turnstileEnabled() });
+});
 
 router.post('/pay', async (req, res) => {
   try {
