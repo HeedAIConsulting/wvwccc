@@ -195,18 +195,25 @@ export function resetPayGuard() {
   trippedAt = 0;
 }
 
-/* Cloudflare Turnstile, the CAPTCHA AGMS asked for. Inert until
-   TURNSTILE_SECRET is set, so this ships without being able to block a payer;
-   the checkout only renders the widget when the public key is present. Keeping
-   it off by default is deliberate: a CAPTCHA that fails closed on a bad key
-   would take the checkout down exactly like the gateway being disabled did. */
+/* Cloudflare Turnstile, the CAPTCHA AGMS asked for, on the card checkout.
+
+   It has its OWN switch, PAY_TURNSTILE=on, and is off without it. It used to
+   key off TURNSTILE_SECRET alone — but that secret was already set on
+   production for the contact / RSVP / newsletter forms, so the check went live
+   the moment it deployed (Dec 10 2026), while the checkout has never rendered
+   the widget or sent a token. Every real payment from then until Dec 11 was
+   refused with "Please complete the 'I am human' check" and no box to tick
+   (Felicia's $5 test, Marcia Israel's payment). Do not tie this back to the
+   site-wide secret: turning it on is a decision, and it needs the widget on
+   the checkout first. */
 export function turnstileEnabled() {
-  return !!String(process.env.TURNSTILE_SECRET || '').trim();
+  return String(process.env.PAY_TURNSTILE || '').trim().toLowerCase() === 'on'
+    && !!String(process.env.TURNSTILE_SECRET || '').trim();
 }
 
 export async function verifyTurnstile(req, fetchImpl = fetch) {
+  if (!turnstileEnabled()) return { ok: true, skipped: true };
   const secret = String(process.env.TURNSTILE_SECRET || '').trim();
-  if (!secret) return { ok: true, skipped: true };
   const token = String((req.body || {}).turnstileToken || '').trim();
   if (!token) return { ok: false, error: 'Please complete the "I am human" check and try again.' };
   try {
