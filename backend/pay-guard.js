@@ -200,13 +200,20 @@ export function resetPayGuard() {
    the checkout only renders the widget when the public key is present. Keeping
    it off by default is deliberate: a CAPTCHA that fails closed on a bad key
    would take the checkout down exactly like the gateway being disabled did. */
+/* Dec 11 2026: TURNSTILE_SECRET was ALREADY set on Render for the lead,
+   contact and job forms, so keying the payment check on it alone switched it
+   on for /api/pay the moment #98 deployed. The checkout never mounts the
+   widget, so every card payment was refused with "complete the I am human
+   check" (Felicia + a member, Dec 10-11). The payment check now needs its own
+   switch, PAY_TURNSTILE=on, set only once the checkout renders the widget. */
 export function turnstileEnabled() {
-  return !!String(process.env.TURNSTILE_SECRET || '').trim();
+  return String(process.env.PAY_TURNSTILE || '').trim().toLowerCase() === 'on'
+    && !!String(process.env.TURNSTILE_SECRET || '').trim();
 }
 
 export async function verifyTurnstile(req, fetchImpl = fetch) {
+  if (!turnstileEnabled()) return { ok: true, skipped: true };
   const secret = String(process.env.TURNSTILE_SECRET || '').trim();
-  if (!secret) return { ok: true, skipped: true };
   const token = String((req.body || {}).turnstileToken || '').trim();
   if (!token) return { ok: false, error: 'Please complete the "I am human" check and try again.' };
   try {

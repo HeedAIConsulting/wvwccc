@@ -131,8 +131,22 @@ test('Turnstile is inert until a secret is set, so shipping it cannot block a pa
   assert.equal(r.skipped, true);
 });
 
+test('the lead-form secret alone does not switch the CAPTCHA on for payments', async () => {
+  /* Regression: Dec 11 2026 every card payment was refused because
+     TURNSTILE_SECRET was already set for the lead forms. */
+  process.env.TURNSTILE_SECRET = 'test-secret';
+  delete process.env.PAY_TURNSTILE;
+  try {
+    assert.equal(turnstileEnabled(), false);
+    const r = await verifyTurnstile({ headers: {}, body: {} });
+    assert.equal(r.ok, true);
+    assert.equal(r.skipped, true);
+  } finally { delete process.env.TURNSTILE_SECRET; }
+});
+
 test('with a secret set, a missing token is refused and a good one passes', async () => {
   process.env.TURNSTILE_SECRET = 'test-secret';
+  process.env.PAY_TURNSTILE = 'on';
   try {
     const missing = await verifyTurnstile({ headers: {}, body: {} });
     assert.equal(missing.ok, false);
@@ -141,11 +155,12 @@ test('with a secret set, a missing token is refused and a good one passes', asyn
       async () => ({ json: async () => ({ success: true }) }),
     );
     assert.equal(good.ok, true);
-  } finally { delete process.env.TURNSTILE_SECRET; }
+  } finally { delete process.env.TURNSTILE_SECRET; delete process.env.PAY_TURNSTILE; }
 });
 
 test('Cloudflare being unreachable does not take the checkout down', async () => {
   process.env.TURNSTILE_SECRET = 'test-secret';
+  process.env.PAY_TURNSTILE = 'on';
   try {
     const r = await verifyTurnstile(
       { headers: {}, body: { turnstileToken: 'tok' } },
@@ -153,7 +168,7 @@ test('Cloudflare being unreachable does not take the checkout down', async () =>
     );
     assert.equal(r.ok, true, 'fails open — a dead CAPTCHA must not close the checkout');
     assert.equal(r.degraded, true);
-  } finally { delete process.env.TURNSTILE_SECRET; }
+  } finally { delete process.env.TURNSTILE_SECRET; delete process.env.PAY_TURNSTILE; }
 });
 
 test('a flood paced under the burst threshold still trips — it cannot sit in the gap', () => {
