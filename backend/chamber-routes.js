@@ -16,7 +16,7 @@ import * as repo from './repo.js';
 import * as llm from './llm.js';
 import * as turnstile from './turnstile.js';
 import * as email from './email.js';
-import { checkPayAllowed, notePayResult, clientIp, verifyTurnstile, guardState, resetPayGuard } from './pay-guard.js';
+import { checkPayAllowed, notePayResult, clientIp, guardState, resetPayGuard } from './pay-guard.js';
 import { accountLocked, noteLoginFailure, clearLoginFailures, lockoutState, resetLockouts, afterResponse } from './auth-guard.js';
 import { SOCIAL_KEYS, normalizeUrl, sanitizePrimaryImage, sanitizeTeam, buildRewritePrompt, parseRewriteResponse } from './profile-helpers.js';
 import { registerNewsletterImport } from './newsletter-import.js';
@@ -5147,8 +5147,20 @@ router.post('/pay', async (req, res) => {
       console.warn(`[pay] refused (${blocked.reason}) ip=${clientIp(req)}`);
       return res.status(blocked.status).json({ ok: false, error: blocked.error });
     }
-    const human = await verifyTurnstile(req);
-    if (!human.ok) return res.status(400).json({ ok: false, error: human.error });
+    /* No captcha gate on this route. One was added with the card-testing fix
+       (#98) and refused every card payment for twenty-two hours. TURNSTILE_SECRET
+       is set on production for the public forms, but the paid checkout
+       deliberately never mounts a widget — see js/chamber.js, "Paid orders go to
+       /api/pay (card details are their own bot cost) and stay untouched" — so
+       there was no token to send and every payment died on a 400 before the
+       gateway was ever called. Nothing recorded it: no order row, no alert, and
+       the Pay Log panel still read "Working normally".
+
+       Two things must be true before a gate goes back here: the paid form mounts
+       the widget, and the Chamber has agreed to put an "I am human" box in front
+       of a paying member. verifyTurnstile stays in pay-guard.js and now reads the
+       field name the client actually sends, so it works on the day it is wanted.
+       pay-guard.test.mjs fails if this comes back without the widget. */
     if (!b.paymentToken) return res.status(400).json({ ok: false, error: 'missing payment token' });
     if (!b.amount || Number(b.amount) <= 0) return res.status(400).json({ ok: false, error: 'invalid amount' });
     // Contact info is REQUIRED on every payment (Felicia, Aug 19 2026 call —

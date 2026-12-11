@@ -20,9 +20,17 @@
    nine declines a batch never reaches the threshold of a fifteen-minute
    window, so the old shape never fired while the flood sailed past AGMS.
 
+   Dec 11 2026: the captcha gate added to /api/pay with this file refused every
+   card payment for twenty-two hours. TURNSTILE_SECRET is set on production, but
+   the paid checkout mounts no widget, so there was never a token to send. The
+   test below said it was inert — because the test environment has no secret.
+   The last two tests are that gap: one keeps the gate and the widget in step,
+   the other accepts the field name the browser actually posts.
+
    Run: npm test */
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   clientIp, ipKey, checkPayAllowed, notePayResult, guardState, resetPayGuard,
   verifyTurnstile, turnstileEnabled, THRESHOLDS,
@@ -123,7 +131,9 @@ test('the thresholds sit above real Chamber traffic and below an attack', () => 
   assert.ok(THRESHOLDS.perIpDeclines >= 3);
 });
 
-test('Turnstile is inert until a secret is set, so shipping it cannot block a payer', async () => {
+/* NOT a statement about production, which has a secret set. This covers dev
+   and CI only; the gate's real safety is the test two below. */
+test('with no secret in the environment, verification is skipped', async () => {
   delete process.env.TURNSTILE_SECRET;
   assert.equal(turnstileEnabled(), false);
   const r = await verifyTurnstile({ headers: {}, body: {} });
@@ -141,6 +151,13 @@ test('with a secret set, a missing token is refused and a good one passes', asyn
       async () => ({ json: async () => ({ success: true }) }),
     );
     assert.equal(good.ok, true);
+    // What the Turnstile widget actually posts. Reading only turnstileToken is
+    // how a correctly mounted widget still gets the payer refused.
+    const widget = await verifyTurnstile(
+      { headers: {}, body: { 'cf-turnstile-response': 'tok' } },
+      async () => ({ json: async () => ({ success: true }) }),
+    );
+    assert.equal(widget.ok, true);
   } finally { delete process.env.TURNSTILE_SECRET; }
 });
 
@@ -197,4 +214,31 @@ test('what we can hand the gateway in an hour stays well under the account fails
   const pacedPerHour = (THRESHOLDS.globalDeclines - 1) * (3_600_000 / THRESHOLDS.globalWindowMs);
   assert.ok(pacedPerHour <= 12, `a paced flood would deliver ${pacedPerHour} declines an hour`);
   assert.equal(THRESHOLDS.globalWindowMs, 60 * 60_000);
+});
+
+/* The Dec 11 outage, as the one rule that would have caught it. A captcha on a
+   route is only safe when the form that posts to it shows the widget; checking
+   the shipped files rather than a copy means putting the gate back without the
+   widget fails here instead of on members' cards. */
+test('a captcha gate on /api/pay requires the paid checkout to mount a widget', () => {
+  const routes = readFileSync(new URL('../chamber-routes.js', import.meta.url), 'utf8');
+  const start = routes.indexOf("router.post('/pay'");
+  assert.ok(start > 0, 'the payment route must be findable');
+  const payRoute = routes.slice(start, start + 4000);
+  if (!/\bawait verifyTurnstile\(/.test(payRoute)) return;   // no gate, nothing to keep in step
+  const client = readFileSync(new URL('../../js/chamber.js', import.meta.url), 'utf8');
+  assert.ok(
+    !/if \(freeMode && form0\) mountTurnstile/.test(client),
+    'the paid checkout mounts the widget only for a free RSVP, so a gate on '
+    + '/api/pay refuses every card payment before the gateway is called',
+  );
+});
+
+test('the payment route carries no captcha gate today', () => {
+  const routes = readFileSync(new URL('../chamber-routes.js', import.meta.url), 'utf8');
+  const start = routes.indexOf("router.post('/pay'");
+  const payRoute = routes.slice(start, start + 4000);
+  assert.ok(!/\bawait verifyTurnstile\(/.test(payRoute));
+  // and the helper is still exported, ready for the day the widget is mounted
+  assert.equal(typeof verifyTurnstile, 'function');
 });

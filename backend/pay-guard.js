@@ -207,7 +207,11 @@ export function turnstileEnabled() {
 export async function verifyTurnstile(req, fetchImpl = fetch) {
   const secret = String(process.env.TURNSTILE_SECRET || '').trim();
   if (!secret) return { ok: true, skipped: true };
-  const token = String((req.body || {}).turnstileToken || '').trim();
+  /* The widget posts cf-turnstile-response; turnstileToken is the hand-rolled
+     name. Accept both, as the three verifiers in chamber-routes.js do: reading
+     only one of them is how a correctly mounted widget still fails the check. */
+  const b = req.body || {};
+  const token = String(b['cf-turnstile-response'] || b.turnstileToken || '').trim();
   if (!token) return { ok: false, error: 'Please complete the "I am human" check and try again.' };
   try {
     const r = await fetchImpl('https://challenges.cloudflare.com/turnstile/v0/siteverify', {

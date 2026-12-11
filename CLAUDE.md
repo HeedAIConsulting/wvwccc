@@ -437,9 +437,25 @@ declines are counted over 15 minutes (`windowMs`), and three of them refuse
 that caller outright. An approval clears the run, so a member fumbling their
 expiry never trips it.
 
-Turnstile (`TURNSTILE_SECRET`) is the CAPTCHA AGMS asked for and is **inert
-until the secret is set**; it fails open if Cloudflare is unreachable, because
-a dead CAPTCHA closing the checkout is the same outage we just had.
+Turnstile (`TURNSTILE_SECRET`) is the CAPTCHA AGMS asked for. **The secret is
+set on production and has been for a long time** — it guards `/api/contact`,
+`/api/public/job` and the community-event form. It is not dormant, and the
+startup warning in `backend/turnstile.js` firing is how you would know it was.
+
+So a captcha gate is only safe on a route whose form mounts the widget.
+`/api/pay` is not one: the paid checkout mounts a widget only for a free RSVP
+(`js/chamber.js`, "Paid orders go to /api/pay ... and stay untouched"). Adding
+`verifyTurnstile` to that route in #98 refused every card payment from
+Dec 10 21:22 UTC until it was taken off, with nothing to show for it — a 400
+before the gateway writes no order row, raises no alert, and leaves the Pay Log
+panel reading "Working normally". The unit test said it was inert because the
+test environment has no secret; production is the environment that matters.
+
+`verifyTurnstile` reads `cf-turnstile-response` as well as `turnstileToken`,
+matching the three verifiers in `chamber-routes.js`. Reading only one name is
+the second way to refuse a payer who did everything right. It still fails open
+if Cloudflare is unreachable, because a dead CAPTCHA closing the checkout is
+the same outage we just had.
 
 Tests: `backend/test/pay-guard.test.mjs` — the first one is the proxy-shape
 regression and fails against the old keying.
