@@ -2554,9 +2554,9 @@ window.Chamber = (function () {
       if (amountInput) amountInput.required = !freeMode;
       const form0 = document.getElementById('payForm');
       // A free RSVP submits through /api/contact, which verifies Turnstile — so
-      // this path needs a widget or it fails the captcha outright. Paid orders go
-      // to /api/pay (card details are their own bot cost) and stay untouched.
-      // mountTurnstile is idempotent, so repeated toggles add only one widget.
+      // this path needs a widget or it fails the captcha outright. Paid orders
+      // get the same widget only when the server asks for it (/api/pay-human-check
+      // below). mountTurnstile is idempotent, so the two share one widget.
       if (freeMode && form0) mountTurnstile(form0, payBtnEl);
       const billing = document.getElementById('payBillingBlock');
       if (billing) billing.hidden = freeMode;
@@ -3046,6 +3046,20 @@ window.Chamber = (function () {
     }).catch((e) => showErr(e.message));
 
     if (!window.CollectJS) return;
+
+    /* The "I am human" box AGMS asked for after the Dec 10 2026 card testing.
+       The server says whether it checks (PAY_TURNSTILE on Render) and the box
+       appears only then, so the two are one switch. Dec 10-11 they were two:
+       the server checked, this page had no box, every payment was refused.
+       If the question cannot be answered the page shows no box and the
+       server decides, which is the same as before the box existed. */
+    let humanCheck = false;
+    fetch(ChamberAPI.url('/api/pay-human-check'))
+      .then((r) => r.json())
+      .then((j) => { if (j && j.required) { humanCheck = true; mountTurnstile(form, payBtnEl); } })
+      .catch(() => {});
+    const HUMAN_MSG = 'Please tick the "I am human" box above the Pay button. If no box appears, call the Chamber office at (818) 347-4737 to pay by phone.';
+
     window.CollectJS.configure({
       variant: 'inline',
       // Collect.js refuses to tokenize an invalid field and never fires
@@ -3072,6 +3086,7 @@ window.Chamber = (function () {
                value for a custom payment link the office built itself. */
             fund, project: params.get('project') || '',
             paymentToken: resp.token,
+            turnstileToken: ChamberAPI.turnstileToken(form),
             amount: amountInput.value,
             firstName: fd.get('firstName'), lastName: fd.get('lastName'), email: fd.get('email'),
             company: fd.get('company'), phone: fd.get('phone'),
@@ -3101,7 +3116,8 @@ window.Chamber = (function () {
             method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
           });
           const data = await r.json();
-          if (!data.ok) return showErr(data.error || 'Payment declined.');
+          // A token is single use, and this one has been spent.
+          if (!data.ok) { resetTurnstile(form); return showErr(data.error || 'Payment declined.'); }
           clearPayTimer();           // charged: nothing left to unlock
           form.hidden = true;
           document.getElementById('paySuccess').hidden = false;
@@ -3124,7 +3140,7 @@ window.Chamber = (function () {
               quantity: gaQty,
             }],
           });
-        } catch (e) { showErr('Could not complete payment. Please try again.'); }
+        } catch (e) { resetTurnstile(form); showErr('Could not complete payment. Please try again.'); }
       },
     });
 
@@ -3141,6 +3157,7 @@ window.Chamber = (function () {
         return;
       }
       if (payLocked) return;     // the first charge is still in flight
+      if (humanCheck && !ChamberAPI.turnstileToken(form)) return showErr(HUMAN_MSG);
       lockPay();
       window.CollectJS.startPaymentRequest();
     });
