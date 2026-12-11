@@ -48,6 +48,26 @@
       share of the flood: it caps it at a dozen attempts (about fifty seconds
       in, on the real timeline) instead of the 171 that reached the gateway.
 
+   Dec 11 2026: why the global window is an HOUR, not the fifteen minutes this
+   shipped with. AGMS enabled an account-level failsafe at the Chamber's
+   request: past a set number of declines in an hour they disable the gateway
+   and every transaction fails until a human reactivates it, which takes the
+   office's own phone payments down with it. A fifteen-minute window could be
+   paced around — nine declines per quarter-hour never reaches ten, so nothing
+   here fires, while thirty-six an hour reach AGMS, well over their limit. The
+   gap between the two counters was the hole. Counting over the same hour they
+   count over closes it: ours trips first, and ours is the soft one — this
+   route only, it lifts by itself, and nothing else the Chamber uses to take
+   money is switched off.
+
+   It costs nothing against real traffic. It trips at ten declines in a rolling
+   hour, and across 159 declines in the Chamber's whole history the worst hour
+   is seven — the same seven as the worst quarter-hour, because that one bad
+   afternoon was a single burst. The per-address window stays at fifteen
+   minutes on purpose: sharing the hour would tell a member who mistyped their
+   card three times to call the office for a full hour instead of a quarter of
+   one.
+
    Tuned to be far above real traffic and far below an attack: see THRESHOLDS. */
 
 /** The address the request really came from.
@@ -76,8 +96,15 @@ export const THRESHOLDS = {
   perIpDeclines: 3,
   // Declines from everyone together before the gateway is left alone entirely.
   globalDeclines: 10,
-  // How far back declines are counted.
+  // How far back ONE address's declines are counted. Short on purpose: a
+  // member who mistypes their card three times is told to call the office,
+  // and a quarter of an hour later they can try again.
   windowMs: 15 * 60_000,
+  // How far back EVERYONE's declines are counted. An hour, to match the
+  // period AGMS's account failsafe counts over, so ours always trips first.
+  // Do not shorten this: a flood paced under the threshold of a shorter
+  // window reaches them without ever reaching us. See the note above.
+  globalWindowMs: 60 * 60_000,
   // How long the route stays shut after tripping.
   cooldownMs: 30 * 60_000,
 };
@@ -92,10 +119,11 @@ let trippedUntil = 0;
 let trippedAt = 0;
 
 const prune = (now) => {
-  const cut = now - THRESHOLDS.windowMs;
-  while (declines.length && declines[0] < cut) declines.shift();
+  const globalCut = now - THRESHOLDS.globalWindowMs;
+  while (declines.length && declines[0] < globalCut) declines.shift();
+  const ipCut = now - THRESHOLDS.windowMs;
   for (const [ip, list] of byIp) {
-    while (list.length && list[0] < cut) list.shift();
+    while (list.length && list[0] < ipCut) list.shift();
     if (!list.length) byIp.delete(ip);
   }
 };

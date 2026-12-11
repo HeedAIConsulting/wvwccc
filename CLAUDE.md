@@ -429,12 +429,13 @@ end of the header from the one `trust proxy` reads. **Do not drop a limiter
 back to the default key.**
 
 Because a forged header buys a fresh bucket again, there is a second defence
-that ignores addresses: a **decline breaker**. Declines are counted across all
-callers in a rolling 15 minutes; past `THRESHOLDS.globalDeclines` the route
-stops calling the gateway for 30 minutes and emails the office (they take
-payment by phone meanwhile). An approval clears the run, so a member fumbling
-their expiry never trips it. Admin → `GET/POST /api/admin/pay-guard[/reset]`
-shows it and reopens early.
+that ignores addresses: a **decline breaker**. Declines from everyone together
+are counted in a rolling **hour** (`globalWindowMs`); past
+`THRESHOLDS.globalDeclines` the route stops calling the gateway for 30 minutes
+and emails the office (they take payment by phone meanwhile). One address's own
+declines are counted over 15 minutes (`windowMs`), and three of them refuse
+that caller outright. An approval clears the run, so a member fumbling their
+expiry never trips it.
 
 Turnstile (`TURNSTILE_SECRET`) is the CAPTCHA AGMS asked for and is **inert
 until the secret is set**; it fails open if Cloudflare is unreachable, because
@@ -442,6 +443,48 @@ a dead CAPTCHA closing the checkout is the same outage we just had.
 
 Tests: `backend/test/pay-guard.test.mjs` — the first one is the proxy-shape
 regression and fails against the old keying.
+
+### AGMS's account failsafe, and why our window is an hour (Dec 11 2026)
+
+Eduardo enabled an account-level velocity failsafe at the Chamber's request, at
+the **20 declines an hour** we asked for — he confirmed only "this has been
+enabled", so the configured figure is his word, not something we can read.
+**When it trips, the gateway is disabled and every transaction fails until a
+person reactivates it** (Felicia, Diana or AGMS). That stops the office taking
+payment by phone as well, so it is a harder outage than anything our own
+breaker causes, and twenty declining card numbers cost an attacker nothing.
+
+That turned a 15-minute global window into the hole rather than the safeguard:
+nine declines a quarter-hour never reaches ten, so our breaker never fired
+while 36 an hour reached AGMS — an attacker did not have to beat our limit,
+only sit under it. The global window is now an **hour**, the same period they
+count over, so ours always trips first and ours is the soft one: this route
+only, it lifts by itself, nothing else switched off. The per-address window
+stays 15 minutes, because sharing the hour would tell a member who mistyped
+their card three times to call the office for a full hour instead of a quarter
+of one.
+
+It costs nothing against real traffic. Across 159 declines in the site's whole
+history the worst hour is **7** — the same 7 as the worst quarter-hour, because
+that one bad afternoon was a single burst. **Do not shorten `globalWindowMs`:**
+three tests in `pay-guard.test.mjs` fail if it goes back to 15 minutes, the
+first of them the paced flood itself.
+
+**Admin → Pay Log → "💳 Online card payments"** is the office's own switch
+(`initPayGuard` in `admin/admin.js`). It renders on every visit, so the control
+is findable before an incident; when the breaker is open it says nobody was
+charged, to take payments over the phone, when it lifts by itself, and offers
+**Turn payments back on now** (`POST /api/admin/pay-guard/reset`).
+`requireAdmin` is `requireAuth(['staff', 'admin', 'super_admin'])`, so a staff
+login works — do not narrow it. Until Dec 11 the only way to reopen early was
+an authenticated POST, i.e. Michael: the breaker was the one thing the office
+would need to clear and the one thing they could not.
+Tests: `backend/test/pay-guard-admin.test.mjs`.
+
+Reactivating AGMS's failsafe is in **their** portal, not ours, and nothing on
+our side can detect that it has tripped — what the office would see is every
+payment failing. They have been told they can reactivate it; they have not been
+told how.
 
 ## Login lockout is per ACCOUNT, not per address (Dec 10 2026)
 

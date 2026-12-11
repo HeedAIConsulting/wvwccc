@@ -13,6 +13,13 @@
    old `req.ip` keying and passes against `clientIp`. The rest cover the
    decline breaker, which is the half that does not depend on addresses at all.
 
+   Dec 11 2026: AGMS enabled an account-level failsafe — past a set number of
+   declines an hour they disable the gateway until a person reactivates it. The
+   global window therefore counts over an hour, not fifteen minutes, so our
+   breaker always trips first. The paced-flood test below is that regression:
+   nine declines a batch never reaches the threshold of a fifteen-minute
+   window, so the old shape never fired while the flood sailed past AGMS.
+
    Run: npm test */
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
@@ -147,4 +154,47 @@ test('Cloudflare being unreachable does not take the checkout down', async () =>
     assert.equal(r.ok, true, 'fails open — a dead CAPTCHA must not close the checkout');
     assert.equal(r.degraded, true);
   } finally { delete process.env.TURNSTILE_SECRET; }
+});
+
+test('a flood paced under the burst threshold still trips — it cannot sit in the gap', () => {
+  /* The attack a fifteen-minute global window could not see. Nine declines a
+     batch never reaches ten, so a quarter-hour counter never fires, while more
+     than thirty an hour reach the gateway — well past the declines-an-hour
+     AGMS disables the account at. Counted over an hour, ours trips first. */
+  assert.ok(9 < THRESHOLDS.globalDeclines, 'nine a batch is deliberately under the burst threshold');
+  const t0 = Date.now();
+  let caught = null;
+  for (let batch = 0; batch < 4 && !caught; batch++) {
+    for (let i = 0; i < 9 && !caught; i++) {
+      // Batches sit 16 minutes apart, so no two of them ever share a
+      // fifteen-minute window: nothing here is a burst.
+      const at = t0 + batch * 16 * 60_000 + i * 1000;
+      if (notePayResult(reqFrom(`45.9.${batch}.${i}`), false, at).tripped) caught = { batch, i };
+    }
+  }
+  assert.ok(caught, 'the breaker must catch a paced flood, not only a burst');
+  assert.equal(caught.batch, 1, 'caught in the second batch, inside twenty minutes');
+});
+
+test('the two windows are separate — a fumbled card is not an hour in the cold', () => {
+  assert.ok(THRESHOLDS.windowMs < THRESHOLDS.globalWindowMs, 'the per-address window stays the shorter one');
+  const buyer = reqFrom('24.6.100.20');
+  const earlier = Date.now() - THRESHOLDS.windowMs - 1000;
+  for (let i = 0; i < THRESHOLDS.perIpDeclines; i++) notePayResult(buyer, false, earlier);
+  assert.equal(checkPayAllowed(buyer), null, 'back in a quarter of an hour later, not an hour');
+  // Still counted in the global hour, just no longer held against them.
+  assert.equal(guardState().open, false);
+  assert.equal(guardState().declines, THRESHOLDS.perIpDeclines);
+});
+
+test('what we can hand the gateway in an hour stays well under the account failsafe', () => {
+  /* AGMS disables the gateway past a set number of declines an hour (set
+     around twenty) and a person has to turn it back on, which stops the
+     office taking payment by phone too. So our ceiling has to sit under
+     theirs: the most a paced flood gets through is one short of the threshold
+     per window. Shortening the global window back to fifteen minutes makes
+     that 36 an hour and fails here. */
+  const pacedPerHour = (THRESHOLDS.globalDeclines - 1) * (3_600_000 / THRESHOLDS.globalWindowMs);
+  assert.ok(pacedPerHour <= 12, `a paced flood would deliver ${pacedPerHour} declines an hour`);
+  assert.equal(THRESHOLDS.globalWindowMs, 60 * 60_000);
 });

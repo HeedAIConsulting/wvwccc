@@ -23,6 +23,10 @@
         <p id="fundNotice" class="admin-notice" hidden style="border-left:4px solid #C9A227"></p>
         <p class="admin-notice">Every membership, ticket, and donation processed through AGMS is logged here. Use Refund to send a payment back to the card; charges still awaiting settlement are voided automatically.</p>
         <div class="panel">
+          <div class="panel__head"><h3>💳 Online card payments</h3></div>
+          <div id="payGuard" style="padding:16px"><p class="sub" style="margin:0">Checking…</p></div>
+        </div>
+        <div class="panel">
           <div class="panel__head"><h3>✉ Send someone a payment link</h3></div>
           <div class="admin-form" style="padding:16px">
             <p class="sub" style="margin:0 0 12px">For one-off charges you agreed on over the phone — valet sponsorship, a late
@@ -82,7 +86,7 @@
     </div>
   </div>
   <script src="../js/api-base.js"></script>
-  <script src="admin.js?v=20261210a"></script>
+  <script src="admin.js?v=20261211a"></script>
   <script>Admin.initOrders();</script>
   <script defer src="/js/support.js?v=20260804c"></script>
 </body>
