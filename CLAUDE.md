@@ -445,9 +445,21 @@ deploy while the checkout has never rendered the widget or sent a token.
 Every real card payment from Dec 10 ~1:30 PM to Dec 11 was refused with
 "Please complete the 'I am human' check" and no box on the page (Felicia's $5
 test, Marcia Israel's payment, about a dozen attempts in the logs, none of
-them written as orders). **Do not tie it back to the site-wide secret**, and
-do not set `PAY_TURNSTILE` until the checkout mounts the widget and sends
-`turnstileToken`. It fails open if Cloudflare is unreachable.
+them written as orders). **Do not tie it back to the site-wide secret.**
+It fails open if Cloudflare is unreachable.
+
+The box is on the checkout now, and **`PAY_TURNSTILE=on` was set on
+production Dec 11 2026, 11:51 AM PT.** The page asks `GET /api/pay-human-check`
+(answered by the same `turnstileEnabled()` the payment route checks) and shows
+"Verify you are human" above the Pay button only when it says yes, so the box
+and the check are one switch and cannot disagree again. To take it off, set
+`PAY_TURNSTILE` to anything but `on`: the box disappears with it. The question
+sits outside `/api/pay` on purpose, because `server.js` limits that path to
+six requests a quarter-hour and a page load must not spend one. Headless
+Chrome cannot pass the real box, so a live check of it is: the box renders,
+and a blank `POST /api/pay` gets the "I am human" refusal. The site key and
+secret are the same pair the contact forms use, which return 200 on both
+woodlandhillscc.net and wvwccc-web.onrender.com. Tests: `pay-human-check.test.mjs`.
 
 Tests: `backend/test/pay-guard.test.mjs` — the first one is the proxy-shape
 regression and fails against the old keying.
