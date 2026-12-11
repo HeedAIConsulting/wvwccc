@@ -2149,9 +2149,65 @@ window.Admin = (function () {
     load();
   }
 
+  /* Online card payments, and the office's own way to turn them back on
+     (Dec 11 2026). The decline breaker in backend/pay-guard.js shuts this
+     route when a card-testing run hits /api/pay. It lifts by itself, but the
+     only way to reopen it early was an authenticated POST — which means
+     Michael, so the office had no way to do the one thing they would need to
+     do at the moment they needed it. `requireAdmin` accepts `staff`, which is
+     what Felicia and Diana sign in as, so this works for them.
+
+     Shown even when everything is fine, so the control is findable before an
+     incident rather than hunted for during one. */
+  async function initPayGuard() {
+    const host = document.getElementById('payGuard');
+    if (!host) return;
+    const draw = (g) => {
+      const n = Number(g.declines || 0);
+      const attempts = `${n} declined attempt${n === 1 ? '' : 's'}`;
+      if (g.open) {
+        const lifts = g.until ? new Date(g.until) : null;
+        const by = lifts ? lifts.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
+        host.innerHTML = `<p class="admin-notice" style="border-left:4px solid #B3261E;margin:0">
+            <strong>Online card payments are paused.</strong> The website stopped sending cards to the
+            payment gateway after ${attempts} in an hour, which is what a run of stolen cards looks like.
+            Nobody was charged. Take payments over the phone meanwhile${by ? `, or wait — they come back on their own at about ${esc(by)}` : ''}.
+          </p>
+          <button type="button" data-pg-reset class="btn btn--forest btn--sm" style="margin-top:12px">Turn payments back on now</button>
+          <p class="sub" style="margin:8px 0 0">Only do that once you know the attempts have stopped. If they have not, it will pause again.</p>`;
+      } else {
+        host.innerHTML = `<p class="sub" style="margin:0">Working normally — ${attempts} in the last hour.
+            If a run of stolen cards starts, the website stops sending cards to the gateway by itself and this
+            panel says so, with a button to turn payments back on.</p>`;
+      }
+      host.querySelector('[data-pg-reset]')?.addEventListener('click', async (ev) => {
+        const btn = ev.currentTarget;
+        btn.disabled = true;
+        btn.textContent = 'Turning them back on…';
+        try {
+          const out = await api('/api/admin/pay-guard/reset', { method: 'POST' });
+          draw(out.guard || {});
+        } catch (err) {
+          btn.disabled = false;
+          btn.textContent = 'Turn payments back on now';
+        }
+      });
+    };
+    try {
+      const out = await api('/api/admin/pay-guard');
+      draw(out.guard || {});
+    } catch (e) {
+      // Never let this panel be why the Pay Log fails to load. A heading with
+      // nothing under it is worse than no panel, so hide the whole thing.
+      host.innerHTML = '';
+      (host.closest('.panel') || host).hidden = true;
+    }
+  }
+
   async function initOrders() {
     mountShell('payments');
     initPaymentTools();
+    initPayGuard();   // never awaited: the Pay Log must not wait on it
     try {
       const { orders } = await api('/api/admin/orders');
       const rows = document.getElementById('orderRows');
