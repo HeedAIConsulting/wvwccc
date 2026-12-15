@@ -54,30 +54,51 @@ const CACHE_MAX = 120;
 // when resizing doesn't apply (would upscale, unmeasurable, or animated
 // GIF — a resize would freeze it on frame one). Throws on decode failure;
 // the route falls back to the original bytes.
+/* Renders that failed, so they are not tried again on every request.
+
+   Until Dec 15 2026 every JPEG resize failed: the page was rendered WITH an
+   alpha channel and then saved as JPEG, which mupdf refuses ("pixmap may not
+   have alpha to save as JPEG"). The route served the full-size original, so
+   nothing looked wrong — but each refusal leaves a half-written output inside
+   mupdf, and one homepage photo was asked for every few seconds. Four days of
+   that broke the process's one shared mupdf ("memory access out of bounds")
+   and with it the newsletter import Diana was using. A failure is now
+   remembered for the life of the process, so whatever else goes wrong in
+   here can only happen once per image and size. */
+const failed = new Set();
+
 export function resizedRender(id, mime, buffer, width) {
   const key = id + '@' + width;
   const hit = cache.get(key);
   if (hit) { cache.delete(key); cache.set(key, hit); return hit; }
+  if (failed.has(key)) return null;
 
   if (mime === 'image/gif') return null;
   const nw = nativeWidth(mime, buffer);
   if (!nw || width >= nw) return null;
 
+  const jpeg = /^image\/jpe?g$/.test(mime);
   let doc, page, pix;
   try {
     doc = mupdf.Document.openDocument(buffer, mime);
     page = doc.loadPage(0);
     const [x0, , x1] = page.getBounds();
     const scale = width / (x1 - x0);
-    pix = page.toPixmap(mupdf.Matrix.scale(scale, scale), mupdf.ColorSpace.DeviceRGB, true);
-    // JPEG stays JPEG (no alpha, much smaller for photos); everything else PNG.
-    const out = /^image\/jpe?g$/.test(mime)
+    // A JPEG has no transparency to keep and cannot be saved with an alpha
+    // channel, so it is rendered without one. Everything else keeps alpha.
+    pix = page.toPixmap(mupdf.Matrix.scale(scale, scale), mupdf.ColorSpace.DeviceRGB, !jpeg);
+    // JPEG stays JPEG (much smaller for photos); everything else PNG.
+    const out = jpeg
       ? { mime: 'image/jpeg', buffer: Buffer.from(pix.asJPEG(85, false)) }
       : { mime: 'image/png', buffer: Buffer.from(pix.asPNG()) };
     if (cache.has(key)) cache.delete(key);
     cache.set(key, out);
     if (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value);
     return out;
+  } catch (e) {
+    failed.add(key);
+    if (failed.size > CACHE_MAX * 4) failed.delete(failed.values().next().value);
+    throw e;
   } finally {
     try { pix && pix.destroy(); } catch (e) { /* native handle already gone */ }
     try { page && page.destroy(); } catch (e) { /* ditto */ }
