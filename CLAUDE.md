@@ -344,6 +344,31 @@ admin/groups, admin/events, member/group and member/event (tested in
   Glamour…") held its column open and Wed–Sat fell off the side.
   `chamber.css?v=20261130a`.
 
+## One mupdf can break the next (Dec 15 2026)
+
+Diana could not publish the November or December newsletter: every try ended
+"memory access out of bounds". Her 155MB file was fine (seven seconds in a
+fresh process). The server's one shared mupdf was not. `resizedRender` in
+`backend/images.js` rendered every JPEG **with** alpha and then saved it as
+JPEG, which mupdf refuses; the route served the original, so nothing looked
+wrong, but each refusal leaves a half-written output inside mupdf. One
+homepage photo (`asset-murfyopm6e6`) was asked for every few seconds from the
+Dec 11 restart on. About 760 refusals wreck a mupdf instance, after which
+every call in that process fails, the newsletter import and the resizer alike.
+
+- JPEGs render without alpha (`!jpeg`), so they resize.
+- A failed render is remembered per image and width (`failed`), so no failure
+  repeats on every request again.
+- **The newsletter's PDF work runs on a worker thread** (`newsletter-worker.js`,
+  driven by `processPdf` in `newsletter-import.js`), with its own mupdf each
+  time. Nothing else the server does can break it, and a print export's memory
+  leaves with the worker. Do not move it back in-process.
+
+mupdf is shared by everything else in `images.js` (logo trim, logo health).
+A `RuntimeError` from WebAssembly there means the instance is gone until the
+process restarts. `mupdf-poisoning.test.mjs` breaks one on purpose and checks
+the newsletter still imports.
+
 ## Receipts that do not arrive
 
 Email goes out through Resend. A customer's receipt that bounces, is

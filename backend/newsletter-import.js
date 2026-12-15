@@ -14,6 +14,7 @@
    ============================================================ */
 import dns from 'node:dns/promises';
 import net from 'node:net';
+import { Worker } from 'node:worker_threads';
 import express from 'express';
 import * as repo from './repo.js';
 
@@ -146,42 +147,41 @@ async function downloadPdf(url) {
 }
 
 // ── PDF processing (mupdf WASM + pdf-lib — no native binaries) ──
-async function renderPageJpeg(mupdf, doc, index, dpi, quality) {
-  const page = doc.loadPage(index);
-  try {
-    const [x0, y0, x1, y1] = page.getBounds();
-    const s = dpi / 72;
-    const pix = page.toPixmap(mupdf.Matrix.scale(s, s), mupdf.ColorSpace.DeviceRGB, false, true);
-    const jpg = pix.asJPEG(quality, false);
-    pix.destroy();
-    return { jpg, width: x1 - x0, height: y1 - y0 };
-  } finally { page.destroy(); }
-}
+/* Runs on its own worker thread with its own mupdf (backend/newsletter-worker.js).
+   Dec 15 2026: in-process, it shared one mupdf with the image resizer, and
+   four days of failed resizes broke that mupdf for everything ("memory access
+   out of bounds") while Diana tried to publish November and December. A
+   worker starts clean every time and hands all its memory back when it ends.
 
-async function processPdf(buffer, job) {
-  const mupdf = await import('mupdf');
-  const { PDFDocument } = await import('pdf-lib');
-  const src = mupdf.Document.openDocument(buffer, 'application/pdf');
-  const pages = src.countPages();
-  if (!pages) throw new Error('That PDF has no pages.');
-  if (pages > PAGE_CAP) throw new Error(`That PDF has ${pages} pages — newsletters cap at ${PAGE_CAP}.`);
+   The worker gets a copy of the PDF, so the caller's buffer stays whole
+   whatever the worker does with its own. A 200MB copy for the length of one
+   import is well inside the 2GB service. */
+const WORKER_URL = new URL('./newsletter-worker.js', import.meta.url);
+const WORKER_TIMEOUT_MS = 10 * 60 * 1000;
 
-  // Cover: page 1 as a card image for the Valley Biz Connect grid.
-  job.step = 'Making the cover image';
-  const cover = (await renderPageJpeg(mupdf, src, 0, 100, 80)).jpg;
-
-  let pdfOut = buffer;
-  if (buffer.length > KEEP_AS_IS_BYTES) {
-    const out = await PDFDocument.create();
-    for (let i = 0; i < pages; i++) {
-      job.step = `Optimizing page ${i + 1} of ${pages}`;
-      const { jpg, width, height } = await renderPageJpeg(mupdf, src, i, RASTER_DPI, JPEG_QUALITY);
-      const img = await out.embedJpg(jpg);
-      out.addPage([width, height]).drawImage(img, { x: 0, y: 0, width, height });
-    }
-    pdfOut = Buffer.from(await out.save());
-  }
-  return { pdfOut, cover, pages, originalBytes: buffer.length };
+export function processPdf(buffer, job) {
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(WORKER_URL, {
+      workerData: {
+        buffer: buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.length),
+        keepAsIsBytes: KEEP_AS_IS_BYTES, pageCap: PAGE_CAP,
+        rasterDpi: RASTER_DPI, jpegQuality: JPEG_QUALITY,
+      },
+    });
+    let settled = false;
+    const finish = (fn, v) => { if (settled) return; settled = true; clearTimeout(timer); fn(v); worker.terminate().catch(() => {}); };
+    const timer = setTimeout(() => finish(reject, new Error('The PDF took too long to process. Try again, or export it from Canva as "PDF Standard".')), WORKER_TIMEOUT_MS);
+    worker.on('message', (m) => {
+      if (m && m.step) { job.step = m.step; return; }
+      if (m && m.ok) {
+        finish(resolve, { pdfOut: Buffer.from(m.pdfOut), cover: Buffer.from(m.cover), pages: m.pages, originalBytes: buffer.length });
+      } else if (m) {
+        finish(reject, new Error(m.error || 'Import failed.'));
+      }
+    });
+    worker.on('error', (e) => finish(reject, e));
+    worker.on('exit', (code) => finish(reject, new Error(`The PDF could not be processed (worker exited ${code}). Try again.`)));
+  });
 }
 
 // ── Jobs ────────────────────────────────────────────────────
