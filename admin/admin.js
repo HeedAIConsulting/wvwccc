@@ -4499,8 +4499,41 @@ window.Admin = (function () {
           <tr data-id="${esc(p.id)}">
             <td><a class="name" href="${esc(p.linkUrl)}" target="_blank" rel="noopener">${esc(p.title)} ↗</a></td>
             <td class="sub">${esc(String(p.created || '').slice(0, 10))}</td>
-            <td><button class="btn btn--ghost btn--sm" data-nl-del>Remove</button></td>
+            <td style="white-space:nowrap"><button class="btn btn--ghost btn--sm" data-nl-rename>✏️ Rename</button> <button class="btn btn--ghost btn--sm" data-nl-del>Remove</button></td>
           </tr>`).join('') : '<tr><td colspan="3" class="sub">No newsletters uploaded yet — pick a title and upload the PDF above.</td></tr>';
+        /* Rename in place (Felicia, Dec 16 2026: "How do we edit a title of a
+           newsletter we have added?"). It changes the title only: the general
+           editor under Published content also shows the PDF's link, and a slip
+           there breaks the issue on the public page. */
+        nlRows.querySelectorAll('[data-nl-rename]').forEach((b) => b.addEventListener('click', (e) => {
+          const tr = e.target.closest('tr');
+          const p = posts.find((x) => x.id === tr.dataset.id);
+          if (!p || tr.querySelector('[data-nl-title]')) return;
+          const cell = tr.cells[0];
+          cell.innerHTML = `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+              <input data-nl-title maxlength="120" value="${esc(p.title)}" style="flex:1;min-width:220px" />
+              <button class="btn btn--forest btn--sm" data-nl-save>Save</button>
+              <button class="btn btn--ghost btn--sm" data-nl-cancel>Cancel</button></div>
+            <p class="sub" data-nl-note style="margin:4px 0 0" hidden></p>`;
+          const input = cell.querySelector('[data-nl-title]');
+          const note = cell.querySelector('[data-nl-note]');
+          const save = async () => {
+            const title = input.value.trim();
+            if (!title) { note.hidden = false; note.textContent = 'Give the issue a title.'; return; }
+            try {
+              await api('/api/admin/posts/' + encodeURIComponent(p.id), { method: 'PATCH', body: JSON.stringify({ title }) });
+              loadNewsletters();
+              if (typeof load === 'function') load();
+            } catch (err) { note.hidden = false; note.textContent = 'Could not save the new title. Try again.'; }
+          };
+          cell.querySelector('[data-nl-save]').addEventListener('click', save);
+          cell.querySelector('[data-nl-cancel]').addEventListener('click', () => loadNewsletters());
+          input.addEventListener('keydown', (ev) => {
+            if (ev.key === 'Enter') { ev.preventDefault(); save(); }
+            if (ev.key === 'Escape') loadNewsletters();
+          });
+          input.focus(); input.select();
+        }));
         nlRows.querySelectorAll('[data-nl-del]').forEach((b) => b.addEventListener('click', async (e) => {
           const tr = e.target.closest('tr');
           if (!confirm('Remove this newsletter from the public page? (The PDF file itself is kept.)')) return;
