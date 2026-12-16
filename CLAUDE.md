@@ -364,6 +364,15 @@ every call in that process fails, the newsletter import and the resizer alike.
   time. Nothing else the server does can break it, and a print export's memory
   leaves with the worker. Do not move it back in-process.
 
+**The size cap is 400MB, set by memory, not taste** (Dec 16 2026). The office
+uploads the PDF itself, not a Drive link ("some people are not able to open
+it"), and November/December were refused four times as over the old 200MB.
+Peak memory measured through the real upload route is about 3.2x the file
+above idle (309MB file +1.0GB, 458MB file +1.5GB); production idles near
+250MB on 2GB. That only holds because the file is held once (pieces written
+into one buffer, handed to the worker, dropped after mupdf reads it) and one
+newsletter is taken in at a time (`busyFor`, 409). `newsletter-cap.test.mjs`.
+
 mupdf is shared by everything else in `images.js` (logo trim, logo health).
 A `RuntimeError` from WebAssembly there means the instance is gone until the
 process restarts. `mupdf-poisoning.test.mjs` breaks one on purpose and checks

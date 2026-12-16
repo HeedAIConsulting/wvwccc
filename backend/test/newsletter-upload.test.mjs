@@ -134,7 +134,7 @@ test('a file that is not a PDF is refused on its first piece', async () => {
 });
 
 test('an upload over the cap is refused before any bytes move', async () => {
-  const r = await json('/api/admin/newsletters/upload', { title: 'Huge', size: 250_000_000 });
+  const r = await json('/api/admin/newsletters/upload', { title: 'Huge', size: 450_000_000 });
   assert.equal(r.status, 400);
   assert.match(r.body.error, /PDF Standard/);
 });

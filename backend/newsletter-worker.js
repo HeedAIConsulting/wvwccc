@@ -28,12 +28,18 @@ function renderPageJpeg(mupdf, doc, index, dpi, quality) {
   }
 }
 
-async function processPdf({ buffer, keepAsIsBytes, pageCap, rasterDpi, jpegQuality }) {
+async function processPdf(data) {
+  const { keepAsIsBytes, pageCap, rasterDpi, jpegQuality } = data;
   const step = (s) => parentPort.postMessage({ step: s });
   const mupdf = await import('mupdf');
   const { PDFDocument } = await import('pdf-lib');
-  const bytes = new Uint8Array(buffer);
+  let bytes = new Uint8Array(data.buffer);
+  data.buffer = null;
   const src = mupdf.Document.openDocument(bytes, 'application/pdf');
+  // mupdf now holds its own copy. A big file is rasterised from that copy, so
+  // let go of ours: keeping both would hold a 400MB print export twice.
+  const keepAsIs = bytes.length <= keepAsIsBytes;
+  if (!keepAsIs) bytes = null;
   try {
     const pages = src.countPages();
     if (!pages) throw new Error('That PDF has no pages.');
@@ -44,7 +50,7 @@ async function processPdf({ buffer, keepAsIsBytes, pageCap, rasterDpi, jpegQuali
     const cover = renderPageJpeg(mupdf, src, 0, 100, 80).jpg;
 
     let pdfOut = bytes;
-    if (bytes.length > keepAsIsBytes) {
+    if (!keepAsIs) {
       const out = await PDFDocument.create();
       for (let i = 0; i < pages; i++) {
         step(`Optimizing page ${i + 1} of ${pages}`);
@@ -60,7 +66,9 @@ async function processPdf({ buffer, keepAsIsBytes, pageCap, rasterDpi, jpegQuali
   }
 }
 
-processPdf(workerData).then(
+const data = { ...workerData };
+workerData.buffer = null;   // so the only reference left is the one processPdf drops
+processPdf(data).then(
   ({ pdfOut, cover, pages }) => {
     // Copy out of mupdf's memory into transferable buffers of our own.
     const pdf = Uint8Array.from(pdfOut);
