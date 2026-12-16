@@ -373,6 +373,10 @@ above idle (309MB file +1.0GB, 458MB file +1.5GB); production idles near
 into one buffer, handed to the worker, dropped after mupdf reads it) and one
 newsletter is taken in at a time (`busyFor`, 409). `newsletter-cap.test.mjs`.
 
+**Renaming an issue** (Felicia, Dec 16 2026): each row in Admin → Content →
+Newsletters has ✏️ Rename, which saves the title only. The general editor under
+Published content also shows the PDF's link; do not send the office there.
+
 mupdf is shared by everything else in `images.js` (logo trim, logo health).
 A `RuntimeError` from WebAssembly there means the instance is gone until the
 process restarts. `mupdf-poisoning.test.mjs` breaks one on purpose and checks
