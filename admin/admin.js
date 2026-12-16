@@ -4564,7 +4564,7 @@ window.Admin = (function () {
       } catch (err) { out.textContent = '✗ ' + (err.message || 'Import failed.'); }
       btn.disabled = false;
     });
-    // Direct upload, any size up to 200MB (Oct 13 2026). Felicia's October
+    // Direct upload, any size up to 400MB (200MB until Dec 16 2026; Oct 13 2026). Felicia's October
     // issue was a 194MB Canva export and the old one-shot upload stopped at
     // ~6MB. The file now goes up in 8MB pieces and through the same shrink job.
     document.getElementById('nlFile')?.addEventListener('change', async (e) => {

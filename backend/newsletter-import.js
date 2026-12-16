@@ -21,12 +21,22 @@ import * as repo from './repo.js';
 // Compress only when the source is heavier than the site would want to
 // serve; smaller PDFs pass through untouched (keeps their selectable text).
 const KEEP_AS_IS_BYTES = 6_500_000;
-/* Absolute fetch cap. Raised from 100MB on Sep 4 2026: Diana's September issue
-   came off Canva at over 100MB and the import refused it — on the one route
-   whose whole point is "any size, we shrink it for you". The service runs on
-   Render Standard (2GB); a 200MB source peaks around 700-800MB through the
-   buffer, the WASM copy and the rasteriser, which leaves real headroom. */
-const DOWNLOAD_CAP = 200_000_000;
+/* Absolute size cap, for a link and an upload alike.
+   100MB until Sep 4 2026 (September's issue was over it), 200MB until Dec 16:
+   the office's November and December PDFs were refused four times as "over
+   200MB" (Felicia, Dec 15: "it still says our files are too big"). They upload
+   the file rather than share a Drive link, because some people could not open
+   the links.
+
+   What sets the ceiling is memory: the service has 2GB and idles near 250MB.
+   The file is held ONCE — upload pieces are written into one buffer, that
+   buffer is handed (not copied) to the worker, and the worker lets go of it
+   once mupdf has its own copy — and only one newsletter is taken in at a time
+   (`busyFor`). Measured through the real upload route: peak memory is about
+   3.2x the file above idle (309MB file: +1,033MB; 458MB file: +1,456MB).
+   Production idles near 250MB, so 400MB tops out near 1.5GB with room left
+   for the site itself. Do not raise it without measuring again. */
+const DOWNLOAD_CAP = 400_000_000;
 const PAGE_CAP = 80;                // a "newsletter" sanity bound
 const RASTER_DPI = 125;             // crisp on phones, ~250KB/page
 const JPEG_QUALITY = 74;
@@ -153,20 +163,24 @@ async function downloadPdf(url) {
    out of bounds") while Diana tried to publish November and December. A
    worker starts clean every time and hands all its memory back when it ends.
 
-   The worker gets a copy of the PDF, so the caller's buffer stays whole
-   whatever the worker does with its own. A 200MB copy for the length of one
-   import is well inside the 2GB service. */
+   The PDF's memory is handed to the worker, not copied, when the buffer owns
+   all of it (an upload's or a download's always does): after this call the
+   caller's buffer is empty. Anything else is copied. */
 const WORKER_URL = new URL('./newsletter-worker.js', import.meta.url);
 const WORKER_TIMEOUT_MS = 10 * 60 * 1000;
 
 export function processPdf(buffer, job) {
+  const originalBytes = buffer.length;
+  const whole = buffer.byteOffset === 0 && buffer.length === buffer.buffer.byteLength;
+  const ab = whole ? buffer.buffer : buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.length);
   return new Promise((resolve, reject) => {
     const worker = new Worker(WORKER_URL, {
       workerData: {
-        buffer: buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.length),
+        buffer: ab,
         keepAsIsBytes: KEEP_AS_IS_BYTES, pageCap: PAGE_CAP,
         rasterDpi: RASTER_DPI, jpegQuality: JPEG_QUALITY,
       },
+      transferList: [ab],
     });
     let settled = false;
     const finish = (fn, v) => { if (settled) return; settled = true; clearTimeout(timer); fn(v); worker.terminate().catch(() => {}); };
@@ -174,7 +188,7 @@ export function processPdf(buffer, job) {
     worker.on('message', (m) => {
       if (m && m.step) { job.step = m.step; return; }
       if (m && m.ok) {
-        finish(resolve, { pdfOut: Buffer.from(m.pdfOut), cover: Buffer.from(m.cover), pages: m.pages, originalBytes: buffer.length });
+        finish(resolve, { pdfOut: Buffer.from(m.pdfOut), cover: Buffer.from(m.cover), pages: m.pages, originalBytes });
       } else if (m) {
         finish(reject, new Error(m.error || 'Import failed.'));
       }
@@ -187,10 +201,23 @@ export function processPdf(buffer, job) {
 // ── Jobs ────────────────────────────────────────────────────
 const jobs = new Map();
 const uploads = new Map();   // chunked direct uploads in progress
+const UPLOAD_IDLE_MS = 10 * 60 * 1000;   // an upload nobody has added to for this long is abandoned
 function gcJobs() {
   const cutoff = Date.now() - 30 * 60 * 1000;
-  for (const [id, j] of jobs) if (j.startedAt < cutoff) jobs.delete(id);
-  for (const [id, u] of uploads) if (u.startedAt < cutoff) uploads.delete(id);
+  for (const [id, j] of jobs) if (j.startedAt < cutoff && j.status !== 'working') jobs.delete(id);
+  for (const [id, u] of uploads) if ((u.touchedAt || u.startedAt) < Date.now() - UPLOAD_IDLE_MS) uploads.delete(id);
+}
+/* One newsletter at a time. Two 400MB print exports at once would not fit in
+   the service's 2GB, and running out takes the whole website down, not just
+   the newsletter. Someone starting again drops their own unfinished upload
+   rather than waiting behind it. Returns the refusal to give, or ''. */
+const BUSY_MSG = 'Another newsletter is being uploaded or processed right now. Try again in a few minutes.';
+function busyFor(userId) {
+  gcJobs();
+  for (const [id, u] of uploads) if (u.userId === userId) uploads.delete(id);
+  for (const j of jobs.values()) if (j.status === 'working') return BUSY_MSG;
+  if (uploads.size) return BUSY_MSG;
+  return '';
 }
 const newId = (prefix) => prefix + Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36);
 function startJob(args) {
@@ -246,6 +273,8 @@ export function registerNewsletterImport(router, requireAdmin) {
     if (!title) return res.status(400).json({ error: 'Give the issue a title first (e.g. "September 2026").' });
     if (!url) return res.status(400).json({ error: 'Paste a full link — a Google Drive share link, Dropbox link, or a direct PDF address.' });
     if (isCanvaUrl(url)) return res.status(400).json({ error: CANVA_MSG });
+    const busy = busyFor(req.user.sub);
+    if (busy) return res.status(409).json({ error: busy });
     res.json({ ok: true, jobId: startJob({ title, url, userId: req.user.sub }) });
   });
 
@@ -257,10 +286,12 @@ export function registerNewsletterImport(router, requireAdmin) {
     if (!title) return res.status(400).json({ error: 'Give the issue a title first (e.g. "October 2026").' });
     if (!(size > 0)) return res.status(400).json({ error: 'Choose the newsletter PDF to upload.' });
     if (size > DOWNLOAD_CAP) {
-      return res.status(400).json({ error: `That file is over ${Math.round(DOWNLOAD_CAP / 1e6)}MB. In Canva, export again as "PDF Standard" instead of "PDF Print" and upload that.` });
+      return res.status(400).json({ error: `That file is ${Math.round(size / 1e6)}MB, over the ${Math.round(DOWNLOAD_CAP / 1e6)}MB the site can take. In Canva, export again as "PDF Standard" instead of "PDF Print" and upload that.` });
     }
+    const busy = busyFor(req.user.sub);
+    if (busy) return res.status(409).json({ error: busy });
     const id = newId('nlu-');
-    uploads.set(id, { title, size, received: 0, chunks: [], userId: req.user.sub, startedAt: Date.now() });
+    uploads.set(id, { title, size, received: 0, buf: null, userId: req.user.sub, startedAt: Date.now(), touchedAt: Date.now() });
     res.json({ ok: true, uploadId: id, chunkSize: UPLOAD_CHUNK });
   });
 
@@ -278,8 +309,12 @@ export function registerNewsletterImport(router, requireAdmin) {
         uploads.delete(req.params.id);
         return res.status(400).json({ error: 'That file is not a PDF. In Canva, use Share → Download → PDF Standard.' });
       }
-      u.chunks.push(b);
+      // Straight into one buffer of the declared size: a list of pieces joined
+      // at the end would hold the whole file twice.
+      if (!u.buf) u.buf = Buffer.allocUnsafeSlow(u.size);
+      b.copy(u.buf, offset);
       u.received += b.length;
+      u.touchedAt = Date.now();
       res.json({ ok: true, received: u.received });
     });
 
@@ -287,7 +322,7 @@ export function registerNewsletterImport(router, requireAdmin) {
     const u = uploads.get(req.params.id);
     if (!u || u.userId !== req.user.sub) return res.status(404).json({ error: 'That upload expired. Choose the file again.' });
     if (u.received !== u.size) return res.status(400).json({ error: 'The upload did not finish. Choose the file again.' });
-    const buffer = Buffer.concat(u.chunks, u.size);
+    const buffer = u.buf;
     uploads.delete(req.params.id);
     res.json({ ok: true, jobId: startJob({ title: u.title, buffer, userId: u.userId }) });
   });
