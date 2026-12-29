@@ -27,6 +27,7 @@ import { readWebsite, memberWebsite } from './website-field.js';
 import { searchGuides, referralFor, expand } from './explore.js';
 import { siteBase, greetingName } from './site-base.js';
 import { eventEmailBlock } from './calendar-links.js';
+import { money, tidyTime, parseAmount } from './display-format.js';
 import { listOfficeBlocks, unblockOffice } from './email-events.js';
 
 const router = express.Router();
@@ -2775,9 +2776,13 @@ export function buildEvent(b, existing = {}) {
       ? b.ticketTypes.slice(0, 30).map((t) => ({
           name: String(t.name || '').slice(0, 80),
           group: t.group ? String(t.group).slice(0, 40) : undefined,
-          price: Math.max(0, Number(t.price) || 0),
+          // parseAmount takes "1,500" and "$1,500.00" as the office types them
+          // (Diana, Dec 28 2026). The admin routes refuse a price that is not a
+          // number before it gets here (badTicketPrice), so the || 0 is only
+          // ever reached by code that already passes numbers.
+          price: Math.max(0, parseAmount(t.price) || 0),
           // Optional early-bird price used while now < earlyUntil (ISO date).
-          earlyPrice: (t.earlyPrice === null || t.earlyPrice === undefined || t.earlyPrice === '') ? undefined : Math.max(0, Number(t.earlyPrice) || 0),
+          earlyPrice: (t.earlyPrice === null || t.earlyPrice === undefined || t.earlyPrice === '') ? undefined : Math.max(0, parseAmount(t.earlyPrice) || 0),
           earlyUntil: t.earlyUntil ? String(t.earlyUntil).slice(0, 40) : undefined,
           // Optional secret link key (per Diana, Jul 14 — board members sell
           // $150 gala tickets via a special link). The type only shows at
@@ -2816,7 +2821,23 @@ function pick(b, existing, keys) {
 // calendar API. The admin endpoint keeps the full record.
 function publicEvent(ev) {
   const { rsvpEmail, communityEmail, ...pub } = ev;
+  // "7:00 AM" reads "7 AM" everywhere the public sees it (Diana, Dec 28 2026).
+  // The stored text is untouched, so Admin -> Events still shows what was typed.
+  if (pub.time) pub.time = tidyTime(pub.time);
+  if (pub.endTime) pub.endTime = tidyTime(pub.endTime);
   return pub;
+}
+/* A ticket price that is not a number ("TBD", "1.500,00") — named, so the
+   save is refused instead of the row quietly becoming free. */
+export function badTicketPrice(b) {
+  for (const t of (Array.isArray(b && b.ticketTypes) ? b.ticketTypes : [])) {
+    if (!t || !String(t.name || '').trim()) continue;
+    for (const f of ['price', 'earlyPrice']) {
+      if (t[f] === undefined || t[f] === null || t[f] === '') continue;
+      if (Number.isNaN(parseAmount(t[f]))) return `The amount for "${String(t.name).trim()}" is not a number. Type it like 1,500 or 1500.`;
+    }
+  }
+  return '';
 }
 /* What is coming up, small enough for the site-wide voice agent to read as a
    tool (Nov 2026; /api/events is the whole calendar, ~450 KB). Same rule as
@@ -2828,7 +2849,7 @@ export function upcomingEvents(events, today, days = 45, limit = 15) {
     .filter((e) => (e.endDate || e.date) >= today && e.date <= end)
     .sort((a, b) => String(a.date).localeCompare(String(b.date)) || String(a.time || '').localeCompare(String(b.time || '')))
     .slice(0, limit)
-    .map((e) => ({ title: e.title, date: e.date, endDate: e.endDate || '', time: e.time || '', venue: e.venue || '',
+    .map((e) => ({ title: e.title, date: e.date, endDate: e.endDate || '', time: tidyTime(e.time || ''), venue: e.venue || '',
       address: e.address || '', summary: String(e.summary || '').slice(0, 200), ticketed: !!e.ticketed,
       url: '/events/view.html?id=' + encodeURIComponent(e.id) }));
 }
@@ -4519,7 +4540,7 @@ export function ambassadorAskEmail(ev, jobs, base, firstName = '') {
   const d = /^\d{4}-\d{2}-\d{2}$/.test(String(ev.date || '')) ? new Date(ev.date + 'T12:00:00Z') : null;
   const day = d ? d.toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'long', month: 'long', day: 'numeric' }) : '';
   const short = d ? d.toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric' }) : '';
-  const when = [day, ev.time].filter(Boolean).join(' at ');
+  const when = [day, tidyTime(ev.time || '')].filter(Boolean).join(' at ');
   const all = jobs || [];
   const line = (j) => (j.open > 0 ? `${j.open} of ${j.needed} still needed` : 'covered, more welcome');
   const title = ev.title || 'our next event';
@@ -4958,13 +4979,13 @@ router.post('/admin/payment-link', requireAdmin, async (req, res) => {
   const who = String(b.name || '').trim().slice(0, 80);
   const note = String(b.message || '').trim().slice(0, 1200);
   const subject = String(b.subject || '').trim().slice(0, 140)
-    || `Your payment link — ${what} ($${amount.toFixed(2)})`;
+    || `Your payment link — ${what} (${money(amount)})`;
   const text = [
     who ? `Hi ${who},` : 'Hello,',
     '',
     note || `Here is your secure payment link for ${what}.`,
     '',
-    `${what} — $${amount.toFixed(2)}`,
+    `${what} — ${money(amount)}`,
     ...(fund === 'foundation' ? ['Payable to the WVWCCC Community Benefit Foundation, a 501(c)(3).'] : []),
     url,
     '',
@@ -4978,7 +4999,7 @@ router.post('/admin/payment-link', requireAdmin, async (req, res) => {
     <p>${esc(note || `Here is your secure payment link for ${what}.`).replace(/\n/g, '<br>')}</p>
     <table role="presentation" style="border-collapse:collapse;margin:18px 0">
       <tr><td style="padding:10px 14px;border:1px solid #dcd6c4;background:#faf8f3">
-        <strong>${esc(what)}</strong><br><span style="font-size:1.3rem;color:#12241a">$${amount.toFixed(2)}</span>
+        <strong>${esc(what)}</strong><br><span style="font-size:1.3rem;color:#12241a">${money(amount)}</span>
       </td></tr></table>
     <p><a href="${esc(url)}" style="display:inline-block;background:#C9A227;color:#12241a;padding:12px 22px;border-radius:8px;text-decoration:none;font-weight:600">Pay securely →</a></p>
     <p style="font-size:.85rem;color:#5d6b63">Or paste this into your browser:<br>${esc(url)}</p>
@@ -5223,7 +5244,7 @@ router.post('/pay', async (req, res) => {
           // browser total is refused, not overridden.
           if (Math.abs(Number(b.amount) - subtotal) > 0.005) {
             return res.status(400).json({ ok: false,
-              error: `The total for ${qty} × ${t.name} is $${subtotal.toFixed(2)} — the page showed a different amount, so no charge was made. Refresh the page and try again.` });
+              error: `The total for ${qty} × ${t.name} is ${money(subtotal)} — the page showed a different amount, so no charge was made. Refresh the page and try again.` });
           }
           amount = subtotal;
         }
@@ -5238,7 +5259,7 @@ router.post('/pay', async (req, res) => {
         subtotal = Number(item.amount);
         if (Math.abs(Number(b.amount) - subtotal) > 0.005) {
           return res.status(400).json({ ok: false,
-            error: `${item.label} dues are $${subtotal.toFixed(2)} — the page showed a different amount, so no charge was made. Refresh the page and try again.` });
+            error: `${item.label} dues are ${money(subtotal)} — the page showed a different amount, so no charge was made. Refresh the page and try again.` });
         }
         amount = subtotal;
       }
@@ -5394,7 +5415,7 @@ router.post('/pay', async (req, res) => {
     // event tickets, "Paid Receipt <ref>" for everything else; order table +
     // GUEST INFO + GRAND TOTAL.
     try {
-      const amt = '$' + Number(b.amount).toFixed(2);
+      const amt = money(b.amount);
       const ref = result.transactionId || order.id.replace('ord-', '').toUpperCase();
       const isTicket = b.kind === 'ticket';
       const subject = isTicket ? `Paid Receipt For Tickets ${ref}` : `Paid Receipt ${ref}`;
@@ -5437,8 +5458,8 @@ router.post('/pay', async (req, res) => {
                   : String(a).slice(0, 80))).join('')}
           </table>
           ${coupon ? `<table style="border-collapse:collapse;font-size:14px;margin-top:14px">
-            ${row('Subtotal', '$' + subtotal.toFixed(2))}
-            ${row(`Discount (${coupon.code})`, '-$' + discount.toFixed(2))}
+            ${row('Subtotal', money(subtotal))}
+            ${row(`Discount (${coupon.code})`, '-' + money(discount))}
           </table>` : ''}
           <p style="font-weight:bold;margin:18px 0 0">GRAND TOTAL: ${amt}${b.kind === 'membership' && b.recurring ? ' (annual, recurring)' : ''}</p>
           ${entity.taxDeductible ? `<p style="font-size:.85rem;color:#5d6b63;margin:14px 0 0;border-top:1px solid #e3ded1;padding-top:10px">
@@ -6990,6 +7011,8 @@ router.get('/admin/events/:id', requireAdmin, async (req, res) => {
 router.post('/admin/events', requireAdmin, async (req, res) => {
   const b = req.body || {};
   if (!b.title) return res.status(400).json({ error: 'Title required.' });
+  const badPrice = badTicketPrice(b);
+  if (badPrice) return res.status(400).json({ error: badPrice });
   try {
     await ensureEventsSeeded();
     const ev = withChamberJobs(buildEvent(b));
@@ -6998,6 +7021,8 @@ router.post('/admin/events', requireAdmin, async (req, res) => {
   } catch (e) { console.error(e); res.status(500).json({ error: 'could not create' }); }
 });
 router.patch('/admin/events/:id', requireAdmin, async (req, res) => {
+  const badPrice = badTicketPrice(req.body);
+  if (badPrice) return res.status(400).json({ error: badPrice });
   try {
     await ensureEventsSeeded();
     const existing = (await loadEvents()).find((e) => e.id === req.params.id);

@@ -50,11 +50,14 @@ test('a word with no -er/-ing ending gets nothing', () => {
 test('the public scorer tries the twin, and only widens', () => {
   const at = chamber.indexOf('function scoreOf(m)');
   const fn = chamber.slice(at, chamber.indexOf('function render()', at));
-  assert.match(fn, /const forms = \[w, \.\.\.tradeForms\(w\)\]/);
-  assert.match(fn, /best = Math\.max\(best, scoreIn\(f, wb, fields\)\)/,
+  // Dec 29 2026: the singular joined the twin (Diana's "nonprofits" found nobody).
+  assert.match(fn, /const forms = \[w, \.\.\.tradeForms\(w\), \.\.\.singularForms\(w\)\]/);
+  assert.match(fn, /best = Math\.max\(best, Math\.round\(scoreIn\(f, wb, fields, share < 1\) \* share\)\)/,
     'the best form wins, so a word that already matched scores exactly as before');
-  assert.match(fn, /if \(best === 0\) return -1;/,
-    'a word that matches no curated field on ANY form is still not a result');
+  assert.match(fn, /for \(const f of forms\) tryForm\(f, 1\);/,
+    'the word itself and its own spellings count in full');
+  assert.match(fn, /if \(best === 0\) \{\s*if \(subject && SOFT\.has\(w\)\) continue;[^\n]*\n\s*return -1;/,
+    'a word that matches no curated field on ANY form is still not a result, unless it is a generic word beside a real subject');
 });
 
 /* ── and the same question asked of the server ── */

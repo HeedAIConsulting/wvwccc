@@ -75,7 +75,7 @@ test('a suppressed receipt emails the office who, where, what and what to do', a
   assert.equal(a[0].subject, `Receipt not delivered — Chris Tester (order ${REF})`);
   assert.match(a[0].text, /Sent to:  ctester@example\.com/);
   assert.match(a[0].text, /Phone:    818-555-0100/);
-  assert.match(a[0].text, /Amount:   \$35\.00/);
+  assert.match(a[0].text, /Amount:   \$35\n/);   // whole dollars, no .00 (Diana, Dec 28 2026)
   assert.match(a[0].text, /An earlier email to this address bounced/);
   assert.match(a[0].text, new RegExp(`forward them your copy of the receipt \\("Paid Receipt For Tickets ${REF}"\\)`));
   assert.doesNotMatch(a[0].text, /\n\n\n/, 'no stray blank lines from fields the order lacks');

@@ -3,6 +3,16 @@
    Renders directory + events from /data, geo banner, concierge stub.
    ============================================================ */
 window.Chamber = (function () {
+  /* Money as Diana wants it read (Dec 28 2026: "I never like ... .00 dollar
+     amounts"): $1,500, and cents only when there are some ($12.50). Display
+     only: form values and checkout links keep the exact number. Same rule as
+     backend/display-format.js, held to the same cases by its test. */
+  const money = (n) => {
+    const v = Number(n);
+    if (!Number.isFinite(v)) return '$0';
+    const cents = Math.round(v * 100) % 100 !== 0;
+    return '$' + v.toLocaleString('en-US', { minimumFractionDigits: cents ? 2 : 0, maximumFractionDigits: 2 });
+  };
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) =>
     ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -585,7 +595,7 @@ window.Chamber = (function () {
     const paidGuestTier = freeMemberTier
       && ev.ticketTypes.find((t) => tkLive(t) && String(t.group || '').toLowerCase() === 'guest' && Number(t.price) > 0);
     const ctaHint = (!ev.hideCta && !ev.soldOut && paidGuestTier)
-      ? `<p class="member-tile__meta" style="margin:6px 0 0">${tr('Chamber members attend free — use RSVP. Guests:')} $${Number(paidGuestTier.price).toFixed(2)}.</p>`
+      ? `<p class="member-tile__meta" style="margin:6px 0 0">${tr('Chamber members attend free — use RSVP. Guests:')} ${money(paidGuestTier.price)}.</p>`
       : '';
     // The action buttons live at the TOP of the event (Felicia, Aug 26 2026:
     // "make it so any action buttons whether it is RSVP and or Purchase show
@@ -1517,7 +1527,7 @@ window.Chamber = (function () {
         <div>
           <select class="pi-pick" style="width:100%;padding:10px 12px;border:1px solid var(--gold-soft);border-radius:8px;font:inherit;background:var(--paper)">
             <option value="">What is this for?…</option>
-            ${CATALOG.map((c, i) => `<option value="${i}">${esc(c.label)}${c.amount != null ? ` — $${Number(c.amount).toFixed(2)}` : ''}</option>`).join('')}
+            ${CATALOG.map((c, i) => `<option value="${i}">${esc(c.label)}${c.amount != null ? ` — ${money(c.amount)}` : ''}</option>`).join('')}
             <option value="other">Something else — I'll type it in</option>
           </select>
           <input type="text" class="pi-desc" placeholder="What is this for? (e.g., Name badge)" value="${esc(desc || '')}" hidden
@@ -1576,7 +1586,7 @@ window.Chamber = (function () {
     }
     function total() {
       const t = items().reduce((s, i) => s + i.amt, 0);
-      totalEl.textContent = '$' + t.toFixed(2);
+      totalEl.textContent = money(t);
       msg.hidden = true;
       return t;
     }
@@ -1587,7 +1597,7 @@ window.Chamber = (function () {
       const t = total();
       if (!t || t < 1) { msg.textContent = 'Please enter what you’re paying for and an amount of at least $1.'; msg.hidden = false; return; }
       if (list.some((i) => !i.desc)) { msg.textContent = 'Please describe each item so it appears on your receipt.'; msg.hidden = false; return; }
-      const label = list.map((i) => `${i.desc} ($${i.amt.toFixed(2)})`).join(' + ');
+      const label = list.map((i) => `${i.desc} (${money(i.amt)})`).join(' + ');
       const base = location.pathname.replace(/[^/]*$/, '');
       location.href = `${base}checkout.html?type=payment&for=${encodeURIComponent(label)}&amount=${encodeURIComponent(t.toFixed(2))}`
         + (portalFund === 'foundation' ? '&fund=foundation' : '');
@@ -2017,6 +2027,38 @@ window.Chamber = (function () {
       if (stem.length < 4) return [];
       return [stem + 'ing', stem + 'er', stem + 'ers'].filter((f) => f !== w);
     }
+    /* Diana, Dec 28 2026: "youth organizations" found nobody, and neither did
+       "nonprofits". Every word must hit a listing, and the listings say
+       "Non-Profit Organization", singular: 64 say "organization", one says
+       "organizations". So a plural also tries its singular. Like tradeForms it
+       only ever adds a spelling, so no search loses anyone it used to find. */
+    function singularForms(w) {
+      if (w.length < 4) return [];
+      if (/ies$/.test(w)) return [w.slice(0, -3) + 'y'];
+      if (/(ss|us|is)$/.test(w)) return [];
+      if (/(sses|xes|zes|ches|shes)$/.test(w)) return [w.slice(0, -2)];
+      if (/s$/.test(w)) return [w.slice(0, -1)];
+      return [];
+    }
+    /* Words that describe almost every listing ("organizations", "services",
+       "business"). They still lift a listing that has them, but they cannot
+       rule one out when the search has a real subject: "youth organizations"
+       should find a preschool, whose listing says "School", not
+       "Organization". A search made only of these words keeps the old rule. */
+    const SOFT = new Set('organization organizations org orgs business businesses company companies service services program programs group groups place places provider providers'.split(' '));
+    /* Words a visitor uses that the listings put differently, from the
+       directory's own categories and keywords (Diana: "Youth organizations
+       should list schools, after school programs etc"). A related word counts
+       for a little less than the word itself, so direct matches stay on top. */
+    const KIDS = 'youth kids kid children child teen teens school preschool tutoring academy camp scouts';
+    const RELATED = {
+      youth: KIDS, kids: KIDS, kid: KIDS, children: KIDS, child: KIDS, teen: KIDS, teens: KIDS, teenagers: KIDS,
+      afterschool: 'tutoring school youth', tutor: 'tutoring', education: 'school educational tutoring academy',
+      nonprofit: 'non-profit charity foundation', nonprofits: 'non-profit charity foundation',
+      charity: 'non-profit nonprofit foundation', charities: 'non-profit nonprofit foundation',
+      church: 'church synagogue faith', faith: 'church synagogue', synagogue: 'synagogue church', temple: 'synagogue church',
+      seniors: 'senior', elderly: 'senior', veterans: 'veteran legion', vets: 'veteran legion',
+    };
     function scoreOf(m) {
       if (state.category && !catMatch(m, state.category)) return -1;
       if (state.hood && m.neighborhood !== state.hood) return -1;
@@ -2034,28 +2076,37 @@ window.Chamber = (function () {
       const words = state.q.toLowerCase().replace(/&/g, ' ').split(/\s+/)
         .filter((w) => w && !STOP.has(w));
       if (!words.length) return 0;
-      const scoreIn = (w, wb, list) => {
+      // whole = only a whole-word hit counts. Related words use it, so "camp"
+      // (for youth) cannot find a city council "campaign".
+      const scoreIn = (w, wb, list, whole = false) => {
         let best = 0;
         for (const [val, wt] of list) {
           if (!val) continue;
           const lv = String(val).toLowerCase();
           if (wb.test(lv)) best = Math.max(best, wt * 2);
-          else if (lv.includes(w)) best = Math.max(best, wt);
+          else if (!whole && lv.includes(w)) best = Math.max(best, wt);
         }
         return best;
       };
       let total = 0;
+      const subject = words.some((w) => !SOFT.has(w));
       for (const w of words) {
-        // Try the word the office typed and its trade twin (see tradeForms).
-        const forms = [w, ...tradeForms(w)];
+        // The word as typed, its trade twin (see tradeForms) and its singular.
+        const forms = [w, ...tradeForms(w), ...singularForms(w)];
+        const rel = String(RELATED[w] || RELATED[singularForms(w)[0]] || '').split(' ').filter((r) => r && !forms.includes(r));
         let best = 0;
         let boost = 0;
-        for (const f of forms) {
+        const tryForm = (f, share) => {
           const wb = new RegExp('\\b' + f.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b');
-          best = Math.max(best, scoreIn(f, wb, fields));
-          boost = Math.max(boost, scoreIn(f, wb, boosters));
+          best = Math.max(best, Math.round(scoreIn(f, wb, fields, share < 1) * share));
+          boost = Math.max(boost, Math.round(scoreIn(f, wb, boosters, share < 1) * share));
+        };
+        for (const f of forms) tryForm(f, 1);
+        for (const f of rel) tryForm(f, 0.6);
+        if (best === 0) {
+          if (subject && SOFT.has(w)) continue;   // a generic word cannot rule a listing out
+          return -1;                              // a query word hit no curated field → not a result
         }
-        if (best === 0) return -1;   // a query word hit no curated field → not a result
         total += best + boost;       // description only sweetens ranking
       }
       return total;
@@ -2079,7 +2130,31 @@ window.Chamber = (function () {
         (state.category ? ` · ${state.category}` : '') +
         (state.hood ? ` · ${state.hood}` : '') +
         (state.circle ? ` · ${state.circle}` : '');
-      document.getElementById('emptyState').hidden = list.length > 0;
+      const empty = document.getElementById('emptyState');
+      empty.hidden = list.length > 0;
+      /* Search words and a filter together can find nobody while each alone
+         finds plenty (Diana, Dec 28 2026: Nonprofit & Community has 55, but
+         she pressed it with "youth organizations" still in the box and got
+         none). Say which two are clashing and offer each on its own. */
+      let hint = document.getElementById('emptyHint');
+      if (!hint) { hint = document.createElement('div'); hint.id = 'emptyHint'; hint.style.marginTop = '8px'; empty.appendChild(hint); }
+      const filterName = state.category || state.hood || state.circle;
+      if (!list.length && state.q && filterName) {
+        const inFilter = members.filter((m) => {
+          if (state.category && !catMatch(m, state.category)) return false;
+          if (state.hood && m.neighborhood !== state.hood) return false;
+          if (state.circle && !(circlesOf.get(m.id) || new Set()).has(state.circle)) return false;
+          return true;
+        }).length;
+        const qOnly = (() => { const keep = { ...state }; state.category = ''; state.hood = ''; state.circle = '';
+          const n = members.filter((m) => scoreOf(m) >= 0).length; Object.assign(state, keep); return n; })();
+        hint.innerHTML = `${esc(tr('Nothing in'))} <strong>${esc(filterName)}</strong> ${esc(tr('matches'))} “${esc(state.q)}”.<br>`
+          + `<button type="button" data-hint="filter" style="color:var(--green);font-weight:600;text-decoration:underline">${esc(tr('Show all'))} ${inFilter} ${esc(tr('in'))} ${esc(filterName)}</button>`
+          + (qOnly ? ` · <button type="button" data-hint="words" style="color:var(--green);font-weight:600;text-decoration:underline">${esc(tr('Search all members for'))} “${esc(state.q)}” (${qOnly})</button>` : '');
+        hint.querySelector('[data-hint="filter"]').addEventListener('click', () => { state.q = ''; input.value = ''; render(); });
+        hint.querySelector('[data-hint="words"]')?.addEventListener('click', () => { state.category = ''; state.hood = ''; state.circle = ''; render(); });
+        hint.hidden = false;
+      } else { hint.hidden = true; hint.innerHTML = ''; }
     }
 
     const form = document.getElementById('dirSearch');
@@ -2570,7 +2645,7 @@ window.Chamber = (function () {
       if (!payBtnEl) return;
       if (freeMode) { payBtnEl.textContent = 'Confirm my RSVP'; return; }
       const a = Number(amountInput && amountInput.value);
-      payBtnEl.textContent = a > 0 ? `Pay $${a.toFixed(2)} securely` : 'Pay securely';
+      payBtnEl.textContent = a > 0 ? `Pay ${money(a)} securely` : 'Pay securely';
     };
     if (amountInput) amountInput.addEventListener('input', syncPayBtn);
 
@@ -2721,7 +2796,7 @@ window.Chamber = (function () {
           // terms ("Member — free with pre-registration") the dropdown shows
           // exactly that wording, which is what Diana asked for.
           const p = priceOf(t);
-          const priceTxt = t.soldOut ? 'SOLD OUT' : (p > 0 ? '$' + p.toFixed(2) : 'Free');
+          const priceTxt = t.soldOut ? 'SOLD OUT' : (p > 0 ? money(p) : 'Free');
           const spellsItOut = p <= 0 && /free/i.test(t.name);
           bucket.items.push(`<option value="${i}"${t.soldOut ? ' disabled' : ''}>${esc(t.name)}${spellsItOut && !t.soldOut ? '' : ' — ' + priceTxt}</option>`);
         });
@@ -2793,10 +2868,10 @@ window.Chamber = (function () {
           const total = unit * qty;
           amountInput.value = total.toFixed(2);
           calc.textContent = unit > 0
-            ? `${qty} × ${t.name} @ $${unit.toFixed(2)} = $${total.toFixed(2)}`
+            ? `${qty} × ${t.name} @ ${money(unit)} = ${money(total)}`
             : `${qty} × ${t.name} — no charge`;
           label = unit > 0
-            ? `Tickets — ${ev.title} · ${qty} × ${t.name} @ $${unit.toFixed(2)}`
+            ? `Tickets — ${ev.title} · ${qty} × ${t.name} @ ${money(unit)}`
             : `RSVP — ${ev.title} · ${qty} × ${t.name}`;
           sku = `ticket:${id}:${t.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40)}`;
           extra.eventTitle = ev.title; extra.ticketType = t.name; extra.quantity = qty;
@@ -2817,7 +2892,7 @@ window.Chamber = (function () {
             if (alt) {
               other.innerHTML = unit > 0
                 ? `Chamber member? <strong>${esc(alt.name)}</strong> is free — switch to it above.`
-                : `Not a member? Choose <strong>${esc(alt.name)}</strong> above — that one is $${priceOf(alt).toFixed(2)}.`;
+                : `Not a member? Choose <strong>${esc(alt.name)}</strong> above — that one is ${money(priceOf(alt))}.`;
             }
           }
           syncPayBtn();
