@@ -219,3 +219,14 @@ test('a run cut off by a restart (still "reading" after an hour) does not block 
   const r = await startRun(repo, MEMBERS, { client, readSite: async () => ({ text: '' }) });
   assert.equal(r.job.status, 'submitted');
 });
+
+test('accented words fold to plain letters, and the two stored "quincea era" are repaired once', async () => {
+  const { repairAccentWords } = await import('../site-keywords.js');
+  assert.deepEqual(cleanWords(['Quinceañera', 'café catering', 'piñatas']), ['quinceanera', 'cafe catering', 'pinatas']);
+  const repo = memRepo();
+  await repo.setSetting('siteKeywords', JSON.stringify({ a: { words: ['banquet hall', 'quincea era'] }, b: { words: ['dj'] } }));
+  assert.equal(await repairAccentWords(repo), 1);
+  assert.deepEqual((await readMap(repo)).a.words, ['banquet hall', 'quinceanera']);
+  await repo.setSetting('siteKeywords', JSON.stringify({ a: { words: ['quincea era'] } }));
+  assert.equal(await repairAccentWords(repo), 0, 'runs once only');
+});

@@ -7076,6 +7076,7 @@ router.post('/admin/site-keywords/run', requireAdmin, async (req, res) => {
   res.json({ ok: true, started: true, mode });
 });
 export function startSiteKeywordSchedule() {
+  if (process.env.DATABASE_URL) siteKw.repairAccentWords(repo).then((n) => { if (n) console.log('[site-keywords] accent repair', n); }).catch((e) => console.error('[site-keywords] accent repair', e.message));
   return siteKw.scheduleSiteKeywords(repo, async () => (await loadMembersFull()).members);
 }
 

@@ -207,7 +207,9 @@ export function cleanWords(list, { removed = [], name = '' } = {}) {
   const gone = new Set(removed.map((w) => String(w).toLowerCase().trim()));
   const own = String(name || '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').trim();
   for (const raw of Array.isArray(list) ? list : []) {
-    const w = String(raw || '').toLowerCase().normalize('NFKC')
+    // Accents fold to plain letters ("quinceañera" -> "quinceanera", what
+    // people type); stripping them stored "quincea era" on Dec 29.
+    const w = String(raw || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
       .replace(/[^a-z0-9&'\- ]+/g, ' ').replace(/\s+/g, ' ').trim();
     if (w.length < 3 || w.length > 40) continue;
     if (w.split(' ').length > 3) continue;
@@ -339,6 +341,24 @@ export async function pollRun(repo, opts = {}) {
   const done = { ...job, status: 'done', finishedAt: at, updated, failed, errors, tokens: { input: inTok, output: outTok }, cost, members: undefined };
   await saveJob(repo, done);
   return { job: done };
+}
+
+/* One-time repair (Dec 29 2026): the first run stripped accented letters, so
+   "quinceañera" was stored as "quincea era" (2 members). Only that exact stored
+   value is changed, once, under a settings marker. */
+export async function repairAccentWords(repo) {
+  const MARK = 'siteKeywordsAccentFix-20261229';
+  if (await repo.getSetting(MARK)) return 0;
+  await repo.setSetting(MARK, new Date().toISOString());
+  const map = await readMap(repo);
+  let fixed = 0;
+  for (const e of Object.values(map)) {
+    if (!e || !Array.isArray(e.words) || !e.words.includes('quincea era')) continue;
+    e.words = [...new Set(e.words.map((w) => (w === 'quincea era' ? 'quinceanera' : w)))];
+    fixed++;
+  }
+  if (fixed) { await repo.setSetting(SETTINGS_KEY, JSON.stringify(map)); forgetCache(); }
+  return fixed;
 }
 
 /* The office removes a word: gone now, and on every later run. Restore undoes it. */
