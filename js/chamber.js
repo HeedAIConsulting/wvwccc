@@ -2069,8 +2069,11 @@ window.Chamber = (function () {
       // own, so a plumber whose blurb happens to mention "restaurants" no longer
       // surfaces under a "restaurant" search (per the office, Jul 2026 —
       // "Reckon & Reckon Plumbing keeps showing on the restaurants page").
+      // siteKeywords: words read from the member's own website by AI (Dec 29
+      // 2026, backend/site-keywords.js). They qualify a listing, but count
+      // below the office's keywords and only as whole words (the third value).
       const fields = [[m.name, 10], [m.category, 6], [(m.categories || []).join(' '), 6], [m.typeOfBusiness, 6], [(m.keywords || []).join(' '), 5], [m.group, 5],
-        [m.neighborhood, 4], [m.city, 4], [m.contactName, 3], [m.tagline, 3],
+        [m.neighborhood, 4], [m.city, 4], [(m.siteKeywords || []).join(' · '), 3, true], [m.contactName, 3], [m.tagline, 3],
         [(m.tags || []).join(' '), 2]];
       const boosters = [[m.description, 1]];
       const words = state.q.toLowerCase().replace(/&/g, ' ').split(/\s+/)
@@ -2080,11 +2083,11 @@ window.Chamber = (function () {
       // (for youth) cannot find a city council "campaign".
       const scoreIn = (w, wb, list, whole = false) => {
         let best = 0;
-        for (const [val, wt] of list) {
+        for (const [val, wt, wholeOnly] of list) {
           if (!val) continue;
           const lv = String(val).toLowerCase();
           if (wb.test(lv)) best = Math.max(best, wt * 2);
-          else if (!whole && lv.includes(w)) best = Math.max(best, wt);
+          else if (!whole && !wholeOnly && lv.includes(w)) best = Math.max(best, wt);
         }
         return best;
       };

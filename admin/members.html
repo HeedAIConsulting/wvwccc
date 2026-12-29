@@ -65,6 +65,26 @@
           </div>
         </div>
 
+        <!-- Diana, Dec 28 2026: "Search our 700 members and their websites to
+             create additional buzz words." backend/site-keywords.js. -->
+        <div class="panel" id="siteKwPanel">
+          <div class="panel__head"><h3>🌐 Search words from member websites</h3></div>
+          <div style="padding:14px 16px">
+            <p class="sub" style="margin:0 0 8px;max-width:80ch">AI reads each member's website and adds the words people search for, so a youth program also turns up for "after school" or "tutoring". These words help the directory search find members; the Keywords the office types always count for more. Remove any word that does not fit and it stays removed. New and changed members are read once a month on their own.</p>
+            <p id="skStatus" class="sub" style="margin:0 0 10px">Loading…</p>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <button type="button" id="skRun" class="btn btn--forest btn--sm">Read new and changed members now</button>
+              <button type="button" id="skRunAll" class="btn btn--ghost btn--sm">Re-read every member</button>
+            </div>
+            <div class="field" style="margin:16px 0 6px;max-width:440px;position:relative">
+              <label for="skFind">See a member's website words</label>
+              <input id="skFind" placeholder="Type a business name…" autocomplete="off">
+              <div id="skSuggest" class="sp-suggest" hidden></div>
+            </div>
+            <div id="skMember"></div>
+          </div>
+        </div>
+
         <div class="panel">
           <div class="panel__head" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
             <h3 style="margin-right:auto">Member roster</h3>
@@ -116,7 +136,7 @@
     </div>
   </div>
   <script src="../js/api-base.js"></script>
-  <script src="admin.js?v=20261229a"></script>
+  <script src="admin.js?v=20261229b"></script>
   <script>Admin.initMembers();</script>
   <script defer src="/js/support.js?v=20260804c"></script>
 </body>

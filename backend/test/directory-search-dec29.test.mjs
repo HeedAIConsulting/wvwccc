@@ -56,7 +56,7 @@ test('youth reaches schools and programs; nonprofit reaches the listings\' own s
 test('a related word counts less, and only as a whole word', () => {
   assert.match(dir, /for \(const f of rel\) tryForm\(f, 0\.6\);/, 'related words weigh less than the word itself');
   assert.match(dir, /scoreIn\(f, wb, fields, share < 1\)/, 'related words skip the part-of-a-word match ("camp" must not find "campaign")');
-  assert.match(dir, /else if \(!whole && lv\.includes\(w\)\)/);
+  assert.match(dir, /else if \(!whole && !wholeOnly && lv\.includes\(w\)\)/);
 });
 
 test('words plus a filter that find nobody say so, and offer each on its own', () => {
