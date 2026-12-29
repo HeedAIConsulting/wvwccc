@@ -344,6 +344,35 @@ admin/groups, admin/events, member/group and member/event (tested in
   Glamour…") held its column open and Wed–Sat fell off the side.
   `chamber.css?v=20261130a`.
 
+## Money, times and directory search (Dec 29 2026)
+
+- **Money reads $1,500; times read 7 AM** (Diana, Dec 28: "I never like :00
+  double zeros on time or .00 dollar amounts"). `backend/display-format.js`
+  has `money`, `tidyTime`, `parseAmount`; `js/chamber.js` (`money`) and
+  `admin/admin.js` (`tkMoney`, `tkAmount`) carry the same rules, and
+  `display-format.test.mjs` runs all three copies against one table. Display
+  only: stored prices stay numbers, stored times stay what the office typed
+  (`publicEvent` tidies on the way out, so Admin -> Events still shows "7:00
+  AM"). Form values and checkout links keep the exact number. A 24-hour
+  "18:00" keeps its minutes. Admin -> Pay Log keeps cents.
+- **The ticket price box takes "1,500".** It is a text box now. `parseAmount`
+  accepts commas only in the thousands places, so "1.500,00" is refused, not
+  read as $1.50, and the admin routes refuse any price that is not a number
+  (`badTicketPrice`, 400) instead of `buildEvent` saving it as free.
+- **Directory search** (Diana: "youth organizations" and "nonprofits" found
+  nobody). In `initDirectory`: a plural also tries its singular
+  (`singularForms`); generic words (`SOFT`: organizations, services, business
+  ...) cannot rule a listing out beside a real subject; `RELATED` maps a few
+  everyday words to the listings' own (youth -> school, preschool, tutoring,
+  children, teen; nonprofit -> non-profit, charity, foundation) at 0.6 weight
+  and whole words only, because "camp" found a council "campaign". Words plus a
+  chip that find nobody now say so and offer each alone (`emptyHint`).
+  `directory-search-dec29.test.mjs`. Explore / Ask Wendy (`backend/explore.js`)
+  is a separate search with its own SYNONYMS.
+- Diana also asked whether AI could read the 700 members' websites to add
+  search words. Not built: it is a paid, recurring crawl, a decision for
+  Michael.
+
 ## One mupdf can break the next (Dec 15 2026)
 
 Diana could not publish the November or December newsletter: every try ended

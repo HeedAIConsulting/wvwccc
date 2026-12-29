@@ -3001,25 +3001,44 @@ window.Admin = (function () {
       return m ? Number(m[1].replace(/,/g, '')) : null;
     };
     const tkSaysFree = (name) => /\bfree\b/i.test(String(name || ''));
-    const tkPrice = (t) => Number(t.price) || 0;
+    /* The office types prices the way they write them: "1,500", "$1,500.00"
+       (Diana, Dec 28 2026). The box is text, not number, so a comma is
+       allowed; tkAmount reads it, and something that is not a number is
+       flagged on the row rather than saved as free. The server refuses it too
+       (badTicketPrice). */
+    const tkAmount = (v) => {
+      if (typeof v === 'number') return v;
+      const x = String(v == null ? '' : v).replace(/\s/g, '').replace(/^\$/, '');
+      if (x === '') return 0;
+      // Same rule as backend/display-format.js parseAmount: "1.500,00" is not $1.50.
+      if (!/^(?:\d{1,3}(?:,\d{3})+|\d+)?(?:\.\d{1,2})?$/.test(x) || !/\d/.test(x)) return NaN;
+      return Number(x.replace(/,/g, ''));
+    };
+    const tkPrice = (t) => tkAmount(t.price) || 0;
+    const tkMoney = (n) => {
+      const v = Number(n);
+      const cents = Math.round(v * 100) % 100 !== 0;
+      return '$' + v.toLocaleString('en-US', { minimumFractionDigits: cents ? 2 : 0, maximumFractionDigits: 2 });
+    };
     const tkBlank = (t) => t.price === '' || t.price == null;
     function tkProblem(t) {
       const name = String(t.name || '').trim();
       if (!name) return '';
+      if (!tkBlank(t) && Number.isNaN(tkAmount(t.price))) return 'That amount is not a number. Type it like <b>1,500</b> or <b>1500</b>.';
       const p = tkPrice(t);
       const named = tkNamedPrice(name);
       if (tkBlank(t) && !tkSaysFree(name)) {
         return 'No amount — visitors see this as <b>Free</b> and are never asked to pay. Enter <b>0</b> if it really is free.';
       }
       if (named != null && Math.abs(named - p) >= 0.005) {
-        return `The name promises <b>$${named.toFixed(2)}</b> but this charges <b>${p > 0 ? '$' + p.toFixed(2) : 'nothing'}</b>.`;
+        return `The name promises <b>${tkMoney(named)}</b> but this charges <b>${p > 0 ? tkMoney(p) : 'nothing'}</b>.`;
       }
       /* Only when the name makes no price claim of its own. "Party Pack - Buy
          5 get 1 Ticket Free! Early Bird $325" says free AND says $325, and
          charges $325 — the word belongs to the offer, not to the ticket. That
          false positive put a confirm dialog in front of every save of the Food
          & Wine event, and a cancelled confirm saves nothing (Diana, Sep 2026). */
-      if (tkSaysFree(name) && p > 0 && named == null) return `The name says <b>free</b> but this charges <b>$${p.toFixed(2)}</b>.`;
+      if (tkSaysFree(name) && p > 0 && named == null) return `The name says <b>free</b> but this charges <b>${tkMoney(p)}</b>.`;
       return '';
     }
     // Exactly what the checkout dropdown renders for this row — kept in step
@@ -3027,7 +3046,7 @@ window.Admin = (function () {
     // than a form full of boxes.
     function tkPreviewLabel(t) {
       const p = tkPrice(t);
-      const txt = t.soldOut ? 'SOLD OUT' : (p > 0 ? '$' + p.toFixed(2) : 'Free');
+      const txt = t.soldOut ? 'SOLD OUT' : (p > 0 ? tkMoney(p) : 'Free');
       const spellsItOut = p <= 0 && tkSaysFree(t.name);
       return String(t.name || '').trim() + (spellsItOut && !t.soldOut ? '' : ' — ' + txt);
     }
@@ -3089,7 +3108,7 @@ window.Admin = (function () {
           ${AUD.map(([v, l]) => `<option value="${v}" ${String(t.group || '') === v ? 'selected' : ''}>${l}</option>`).join('')}
         </select>
         <input data-tk="${i}" data-f="name" placeholder="Price name (e.g. Member breakfast)" value="${esc(t.name || '')}" style="flex:2;min-width:140px">
-        <span style="display:inline-flex;align-items:center;gap:3px" title="What the card is actually charged. Blank or 0 = free."><b style="color:var(--slate-mid,#667)">$</b><input data-tk="${i}" data-f="price" type="number" min="0" step="0.01" placeholder="0 = free" value="${t.price != null ? esc(t.price) : ''}" style="width:82px"></span>
+        <span style="display:inline-flex;align-items:center;gap:3px" title="What the card is actually charged. Blank or 0 = free."><b style="color:var(--slate-mid,#667)">$</b><input data-tk="${i}" data-f="price" type="text" inputmode="decimal" placeholder="0 = free" value="${t.price != null ? esc(t.price) : ''}" style="width:82px"></span>
         <input data-tk="${i}" data-f="qty" type="number" min="0" placeholder="Qty" value="${t.qty != null ? esc(t.qty) : ''}" style="width:70px" title="Leave blank for unlimited">
         <input data-tk="${i}" data-f="linkKey" placeholder="Link key" value="${esc(t.linkKey || '')}" style="width:90px" title="Secret price: only shows at checkout when the shared link ends with &key=THIS. Example: put 'board' here, then give board members the event's Buy Tickets link with &key=board added — everyone else never sees this price.">
         <select data-tk="${i}" data-f="status" class="admin-select" style="max-width:110px" title="Available = buyable · Sold out = still listed at checkout but greyed out as SOLD OUT · Hidden = not shown at all">

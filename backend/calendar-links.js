@@ -7,6 +7,7 @@
    typed by the office in Chamber (Los Angeles) time, so the Google link names
    that zone and the Outlook link carries the matching offset — a member in
    another time zone gets the right hour either way. */
+import { tidyTime } from './display-format.js';
 
 const TZ = 'America/Los_Angeles';
 const pad = (n) => String(n).padStart(2, '0');
@@ -85,7 +86,7 @@ const escHtml = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ 
 const when = (ev) => {
   const d = new Date(ev.date + 'T12:00:00Z');
   const day = d.toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
-  return day + (ev.time ? ` · ${ev.time}${ev.endTime ? ` – ${ev.endTime}` : ''}` : '');
+  return day + (ev.time ? ` · ${tidyTime(ev.time)}${ev.endTime ? ` – ${tidyTime(ev.endTime)}` : ''}` : '');
 };
 
 /* The event box for an email: what, when, where, then the calendar buttons.

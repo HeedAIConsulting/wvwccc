@@ -13,6 +13,7 @@
    The request is signed by Resend (Svix scheme) with RESEND_WEBHOOK_SECRET.
    Without the secret, or with a bad signature, nothing is accepted: this
    route sends email to the office, so it must not be callable by anyone. */
+import { money } from './display-format.js';
 import crypto from 'node:crypto';
 import * as email from './email.js';
 import * as repo from './repo.js';
@@ -69,7 +70,7 @@ export function alertFor({ type, data }, order, eventTitle = '') {
   const ref = receiptRef(data.subject);
   const to = (Array.isArray(data.to) ? data.to : [data.to]).filter(Boolean).join(', ');
   const name = (order && order.name) || 'the customer';
-  const amount = order && order.amount != null ? `$${Number(order.amount).toFixed(2)}` : '';
+  const amount = order && order.amount != null ? money(order.amount) : '';
   const what = eventTitle ? `Tickets: ${eventTitle}` : ((order && (order.memo || order.sku)) || '');
   const paid = order && order.created ? new Date(order.created).toLocaleDateString('en-US', { timeZone: 'America/Los_Angeles', month: 'short', day: 'numeric', year: 'numeric' }) : '';
   const lines = [
