@@ -28,6 +28,7 @@ import { searchGuides, referralFor, expand } from './explore.js';
 import { siteBase, greetingName } from './site-base.js';
 import { eventEmailBlock } from './calendar-links.js';
 import { money, tidyTime, parseAmount } from './display-format.js';
+import * as siteKw from './site-keywords.js';
 import { listOfficeBlocks, unblockOffice } from './email-events.js';
 
 const router = express.Router();
@@ -199,6 +200,9 @@ router.post('/auth/set-password', auth.requireAuth(), async (req, res) => {
 // Base roster = imported store (gitignored) when present, else committed seed.
 // Admin overrides (status/tier/leader/featured) come from the durable repo.
 const PUBLIC_FIELDS = ['id', 'slug', 'name', 'category', 'group', 'tier', 'neighborhood', 'contactName',
+  // Search words read from the member's own website (backend/site-keywords.js);
+  // only the kept words, never the ones the office removed.
+  'siteKeywords',
   'address', 'city', 'state', 'zip', 'phone', 'fax', 'website', 'tagline',
   'description', 'leaderStatus', 'designations', 'boardTitle', 'leaderLogo', 'seal', 'featured', 'tags', 'keywords', 'categories',
   // richer profile (member-managed)
@@ -239,9 +243,10 @@ function rawMembers() {
 // Merge precedence: base directory  <  member self-edits  <  admin overrides.
 async function loadMembersFull() {
   const { source, members } = rawMembers();
-  const [edits, overrides, added, userList] = await Promise.all([
+  const [edits, overrides, added, userList, siteWords] = await Promise.all([
     repo.getMemberEdits(), repo.getOverrides(), repo.listAddedMembers(),
     users.listUsers().catch(() => []),
+    siteKw.wordsByMember(repo).catch(() => ({})),
   ]);
   // The directory roster doesn't carry the login email (it lives in the auth/users
   // store). Map it back by member id so admin views can show + act on each login.
@@ -251,6 +256,7 @@ async function loadMembersFull() {
   return { source, members: base.map((m) => {
     const merged = { ...m, ...(edits[m.id] || {}), ...(overrides[m.id] || {}) };
     if (!merged.email) merged.email = emailByMember[m.id] || '';
+    if (siteWords[m.id]) merged.siteKeywords = siteWords[m.id];
     return merged;
   }) };
 }
@@ -5737,8 +5743,10 @@ router.post('/contact', async (req, res) => {
 // (so it always works). Real member data only — the model can't invent members.
 const STOPWORDS = new Set(('a an and any are am as at be been by can could did do does for find from get has have help i if in is it looking me my near need of on or please some that the them they this to want we what when where which who with you your').split(' '));
 function rankMembers(members, q, limit = 20) {
+  // siteKeywords: words read from the member's website, weighed below the
+  // office's own keywords (backend/site-keywords.js).
   const fields = [['name', 10], ['category', 6], ['categories', 6], ['typeOfBusiness', 6], ['keywords', 5], ['group', 5],
-    ['neighborhood', 4], ['city', 4], ['tagline', 3], ['tags', 2], ['description', 1]];
+    ['neighborhood', 4], ['city', 4], ['siteKeywords', 3], ['tagline', 3], ['tags', 2], ['description', 1]];
   const words = String(q).toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 1 && !STOPWORDS.has(w));
   const scored = members.map((m) => {
     let total = 0;
@@ -7008,6 +7016,69 @@ router.get('/admin/events/:id', requireAdmin, async (req, res) => {
     res.json({ ...publicEvent(ev), _preview: true });
   } catch (e) { console.error(e); res.status(500).json({ error: 'failed' }); }
 });
+/* ── Search words from member websites (Diana, Dec 28 2026) ──────────────────
+   Admin -> Members -> "Search words from member websites". Status and the
+   run button; one member's words with remove / restore. The batch is checked
+   here too, so opening the panel collects finished results even if the
+   server restarted. backend/site-keywords.js has the whole story. */
+const siteKwPublicJob = (job) => job && ({ ...job, members: undefined, unreadable: undefined,
+  unreadableCount: Array.isArray(job.unreadable) ? job.unreadable.length : undefined });
+router.get('/admin/site-keywords', requireAdmin, async (_req, res) => {
+  try {
+    let job = await siteKw.readJob(repo);
+    if (job && job.status === 'submitted' && process.env.ANTHROPIC_API_KEY) {
+      try { job = (await siteKw.pollRun(repo)).job; siteKw.forgetCache(); } catch (e) { console.error('[site-keywords] poll', e.message); }
+    }
+    const map = await siteKw.readMap(repo);
+    const entries = Object.values(map);
+    const members = (await loadMembersFull()).members.filter((m) => (m.status || 'approved') === 'approved' && m.leaderStatus !== 'Staff');
+    res.json({
+      job: siteKwPublicJob(job), model: siteKw.MODEL, keyConfigured: !!process.env.ANTHROPIC_API_KEY,
+      counts: {
+        members: members.length,
+        withWebsite: members.filter((m) => siteKw.websiteUrl(m.website)).length,
+        withWords: entries.filter((e) => e && (e.words || []).length).length,
+        fromWebsite: entries.filter((e) => e && e.source === 'website' && (e.words || []).length).length,
+        fromListing: entries.filter((e) => e && e.source === 'listing' && (e.words || []).length).length,
+        waiting: siteKw.pickMembers(members, map, 'changed').length,
+      },
+    });
+  } catch (e) { console.error(e); res.status(500).json({ error: 'Could not read the status.' }); }
+});
+router.get('/admin/site-keywords/member/:id', requireAdmin, async (req, res) => {
+  const m = (await loadMembersFull()).members.find((x) => x.id === req.params.id);
+  if (!m) return res.status(404).json({ error: 'No such member.' });
+  const e = (await siteKw.readMap(repo))[m.id] || null;
+  const job = await siteKw.readJob(repo);
+  const why = job && Array.isArray(job.unreadable) ? (job.unreadable.find((u) => u.id === m.id) || {}).why : '';
+  res.json({ id: m.id, name: m.name, website: m.website || '', entry: e, unreadable: why || '' });
+});
+router.post('/admin/site-keywords/member/:id/word', requireAdmin, async (req, res) => {
+  const action = (req.body || {}).action;
+  if (!['remove', 'restore'].includes(action)) return res.status(400).json({ error: 'Say remove or restore.' });
+  const e = await siteKw.setWord(repo, req.params.id, (req.body || {}).word, action);
+  if (!e) return res.status(404).json({ error: 'That member has no website words yet.' });
+  siteKw.forgetCache();
+  res.json({ ok: true, entry: e });
+});
+router.post('/admin/site-keywords/run', requireAdmin, async (req, res) => {
+  const mode = (req.body || {}).mode === 'all' ? 'all' : 'changed';
+  const job = await siteKw.readJob(repo);
+  const stale = job && job.status === 'reading' && Date.now() - Date.parse(job.startedAt) > 3600_000;
+  if (job && !stale && ['reading', 'submitted'].includes(job.status)) return res.status(409).json({ error: 'A run is already in progress.', job: siteKwPublicJob(job) });
+  if (!process.env.ANTHROPIC_API_KEY) return res.status(503).json({ error: 'The AI key is not set on the server.' });
+  const members = (await loadMembersFull()).members;
+  const by = (req.user && (req.user.name || req.user.email)) || 'office';
+  // Reading the sites takes a few minutes, so the run carries on after this
+  // answer; the panel follows it through GET /admin/site-keywords.
+  siteKw.startRun(repo, members, { mode, by }).then((r) => { siteKw.forgetCache(); if (r.job) console.log('[site-keywords]', r.job.status, r.job.batchId || r.job.error || ''); })
+    .catch((e) => console.error('[site-keywords] run', e.message));
+  res.json({ ok: true, started: true, mode });
+});
+export function startSiteKeywordSchedule() {
+  return siteKw.scheduleSiteKeywords(repo, async () => (await loadMembersFull()).members);
+}
+
 router.post('/admin/events', requireAdmin, async (req, res) => {
   const b = req.body || {};
   if (!b.title) return res.status(400).json({ error: 'Title required.' });

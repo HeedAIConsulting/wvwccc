@@ -75,7 +75,7 @@ export function normalizeShareUrl(raw) {
 }
 
 // SSRF guard: the URL's host must resolve to public addresses only.
-async function assertPublicHost(url) {
+export async function assertPublicHost(url) {
   const host = new URL(url).hostname;
   const addrs = net.isIP(host) ? [{ address: host }] : await dns.lookup(host, { all: true });
   for (const { address } of addrs) {

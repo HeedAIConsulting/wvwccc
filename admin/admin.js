@@ -902,8 +902,86 @@ window.Admin = (function () {
     });
   }
 
+  /* Search words from member websites (Diana, Dec 28 2026). Status, the run
+     buttons, and one member's words with remove / restore. The server does
+     the reading and the AI batch (backend/site-keywords.js); this only shows
+     it and lets the office take a word back. */
+  async function initSiteKeywords() {
+    const panel = document.getElementById('siteKwPanel');
+    if (!panel) return;
+    const status = document.getElementById('skStatus');
+    const runBtn = document.getElementById('skRun');
+    const allBtn = document.getElementById('skRunAll');
+    const find = document.getElementById('skFind');
+    const sug = document.getElementById('skSuggest');
+    const box = document.getElementById('skMember');
+    const when = (iso) => { try { return new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); } catch (e) { return iso || ''; } };
+    let timer = null;
+    async function refresh() {
+      let s;
+      try { s = await api('/api/admin/site-keywords'); } catch (e) { status.textContent = 'Could not load the status.'; return; }
+      const c = s.counts || {}, j = s.job;
+      const busy = j && (j.status === 'reading' || j.status === 'submitted');
+      let line = `${c.withWords || 0} of ${c.members || 0} members have website words (${c.fromWebsite || 0} read from their website, ${c.fromListing || 0} from their listing).`;
+      if (!s.keyConfigured) line += ' The AI key is not set on the server, so nothing can be read yet.';
+      else if (j && j.status === 'reading') line += ` Now reading ${j.total} member websites — this takes a few minutes.`;
+      else if (j && j.status === 'submitted') line += ` Sent ${j.total} members to the AI on ${when(j.submittedAt)}; results usually arrive within the hour and appear here on their own.`;
+      else if (j && j.status === 'done') line += ` Last run ${when(j.finishedAt)}: ${j.updated || 0} ${j.updated === 1 ? 'member' : 'members'} updated${j.failed ? `, ${j.failed} could not be read this time and will be tried again` : ''}.`;
+      else if (j && j.status === 'failed') line += ` The last run did not go through (${j.error || 'unknown error'}).`;
+      if (!busy && c.waiting) line += c.waiting === 1 ? ' 1 new or changed member is waiting.' : ` ${c.waiting} new or changed members are waiting.`;
+      status.textContent = line;
+      runBtn.disabled = allBtn.disabled = !!busy || !s.keyConfigured;
+      clearTimeout(timer);
+      if (busy) timer = setTimeout(refresh, j.status === 'reading' ? 15000 : 120000);
+    }
+    async function run(mode) {
+      if (mode === 'all' && !confirm('Re-read every member website? It takes a few minutes, then about an hour for the AI, and costs a few dollars.')) return;
+      runBtn.disabled = allBtn.disabled = true;
+      try { await api('/api/admin/site-keywords/run', { method: 'POST', body: JSON.stringify({ mode }) }); }
+      catch (e) { alert((e.body && e.body.error) || 'Could not start the run.'); }
+      setTimeout(refresh, 1500);
+    }
+    runBtn.addEventListener('click', () => run('changed'));
+    allBtn.addEventListener('click', () => run('all'));
+
+    let roster = null;
+    async function members() { if (!roster) { try { roster = (await api('/api/admin/members')).members || []; } catch (e) { roster = []; } } return roster; }
+    async function show(id) {
+      sug.hidden = true;
+      let d;
+      try { d = await api('/api/admin/site-keywords/member/' + encodeURIComponent(id)); } catch (e) { box.innerHTML = '<p class="sub">Could not load that member.</p>'; return; }
+      const e = d.entry;
+      const head = `<p style="margin:6px 0 4px"><strong>${esc(d.name)}</strong>${d.website ? ` · <a href="${esc(/^https?:/i.test(d.website) ? d.website : 'https://' + d.website)}" target="_blank" rel="noopener">${esc(d.website)}</a>` : ''}</p>`;
+      if (!e) {
+        box.innerHTML = head + `<p class="sub">No website words yet${d.unreadable ? ` — the website could not be read (${esc(d.unreadable)})` : ''}.</p>`;
+        return;
+      }
+      const chip = (w, removed) => `<span style="display:inline-flex;align-items:center;gap:4px;margin:3px 4px 3px 0;padding:3px 4px 3px 10px;border:1px solid var(--line,#ddd);border-radius:999px;background:${removed ? '#f3f0e8' : '#fff'};${removed ? 'text-decoration:line-through;color:var(--muted,#888)' : ''}">${esc(w)}`
+        + `<button type="button" data-skw="${esc(w)}" data-ska="${removed ? 'restore' : 'remove'}" title="${removed ? 'Put it back' : 'Remove this word'}" style="border:none;background:none;cursor:pointer;font-weight:700;color:${removed ? 'var(--green)' : 'var(--red,#b00020)'};text-decoration:none">${removed ? '↺' : '×'}</button></span>`;
+      box.innerHTML = head
+        + `<p class="sub" style="margin:0 0 4px">Read from ${e.source === 'website' ? 'their website' : 'their listing (the website could not be read)'} on ${esc(when(e.at))}. Click × to remove a word.</p>`
+        + `<div>${(e.words || []).map((w) => chip(w, false)).join('') || '<span class="sub">No words kept.</span>'}</div>`
+        + ((e.removed || []).length ? `<p class="sub" style="margin:8px 0 2px">Removed by the office (click ↺ to put one back):</p><div>${e.removed.map((w) => chip(w, true)).join('')}</div>` : '');
+      box.querySelectorAll('[data-skw]').forEach((b) => b.addEventListener('click', async () => {
+        try { await api('/api/admin/site-keywords/member/' + encodeURIComponent(id) + '/word', { method: 'POST', body: JSON.stringify({ word: b.dataset.skw, action: b.dataset.ska }) }); }
+        catch (err) { alert('Could not change that word.'); }
+        show(id);
+      }));
+    }
+    find.addEventListener('input', async () => {
+      const q = find.value.trim().toLowerCase();
+      if (q.length < 2) { sug.hidden = true; return; }
+      const hits = (await members()).filter((m) => String(m.name || '').toLowerCase().includes(q)).slice(0, 8);
+      sug.innerHTML = hits.map((m) => `<button type="button" data-skid="${esc(m.id)}" style="display:block;width:100%;text-align:left;padding:6px 10px;border:none;background:none;cursor:pointer">${esc(m.name)}</button>`).join('') || '<p class="sub" style="padding:6px 10px;margin:0">No member by that name.</p>';
+      sug.hidden = false;
+      sug.querySelectorAll('[data-skid]').forEach((b) => b.addEventListener('click', () => { find.value = b.textContent; show(b.dataset.skid); }));
+    });
+    refresh();
+  }
+
   async function initMembers() {
     initNewMemberWindow();
+    initSiteKeywords();
     mountShell('members');
     let opts = { leaderOptions: ['', 'Leader', 'Board Member', 'New Member', 'Past President', 'Ambassador', 'Staff'], statusOptions: ['approved', 'pending', 'suspended', 'inactive'] };
     try { opts = await api('/api/admin/options'); } catch (e) {}

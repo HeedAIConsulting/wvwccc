@@ -2,7 +2,7 @@
   "name": "wvwccc-production",
   "version": "1.0.0",
   "private": true,
-  "description": "West Valley \u00b7 Warner Center Chamber of Commerce \u2014 production platform (Heed Business Solutions)",
+  "description": "West Valley · Warner Center Chamber of Commerce — production platform (Heed Business Solutions)",
   "type": "module",
   "engines": {
     "node": ">=20"
@@ -15,6 +15,7 @@
     "create-staff": "node scripts/create-staff.js"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.25.0",
     "bcryptjs": "^2.4.3",
     "compression": "^1.7.4",
     "cookie-parser": "^1.4.7",

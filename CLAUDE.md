@@ -370,8 +370,42 @@ admin/groups, admin/events, member/group and member/event (tested in
   `directory-search-dec29.test.mjs`. Explore / Ask Wendy (`backend/explore.js`)
   is a separate search with its own SYNONYMS.
 - Diana also asked whether AI could read the 700 members' websites to add
-  search words. Not built: it is a paid, recurring crawl, a decision for
-  Michael.
+  search words. Built the same day at Michael's instruction: see below.
+
+## Search words from member websites (Dec 29 2026)
+
+`backend/site-keywords.js`. The server reads each member's home page (public
+addresses only, through the newsletter import's `assertPublicHost`; robots.txt
+honoured; 30 seconds and 12,000 characters at most) and sends one request per
+member in ONE Message Batch to **Claude Opus 5.6** (`claude-opus-5-6`, chosen
+by Michael; low effort, JSON-schema output). A member with no readable site is
+read from their listing. Measured on 40 sampled sites: about $7 for all 729 by
+batch; the monthly refresh reads only new and changed members, i.e. cents.
+`ANTHROPIC_API_KEY` on Render pays for it. Opus 5.6 needs 30-day data
+retention on the API account.
+
+- The words live in settings `siteKeywords` (map by member id: `words`,
+  `removed`, `source` website|listing, `website`, `at`), never in the office's
+  `keywords`. `loadMembersFull` merges the kept words as `siteKeywords`, which
+  is a public field.
+- **They count below the office's Keywords and only as whole words**: weight 3
+  in the directory (`[..., 3, true]` in `initDirectory`, the third value is
+  whole-words-only) and in `rankMembers` (Explore / Ask Wendy).
+- **Admin → Members → 🌐 Search words from member websites**: status, "Read new
+  and changed members now", "Re-read every member", and one member's words
+  with × to remove and ↺ to restore. **A removed word stays removed on every
+  later run** (`removed` is kept and filtered by `cleanWords`).
+- Scheduler (`scheduleSiteKeywords`, production only): every 15 minutes it
+  collects a finished batch; a run is due monthly, or the next day after a
+  failed one; a run left "reading" by a restart clears after an hour. Opening
+  the admin panel also collects a finished batch. One run at a time.
+- Only a response with `stop_reason: end_turn` is kept;
+  `schema_enforcement_failed`, refusals, errors and expiries are dropped and the
+  member is tried again next run.
+- Page text is the business's own copy, i.e. untrusted: it goes in `<page>`
+  tags, the model is told to ignore instructions in it, and the answer can only
+  be short lowercase words that `cleanWords` filters again.
+- Tests: `site-keywords.test.mjs` (no network, stand-in client).
 
 ## One mupdf can break the next (Dec 15 2026)
 
