@@ -407,6 +407,31 @@ retention on the API account.
   be short lowercase words that `cleanWords` filters again.
 - Tests: `site-keywords.test.mjs` (no network, stand-in client).
 
+## Several categories in one list (Dec 30 2026)
+
+Diana and Susan Roberts needed a spreadsheet of every member in fourteen health
+and wellness kinds ("Medical, Med Spa, Gyms, … Chiropractic, acupuncture,
+Nutrition, Dietician, therapy") and asked whether they could make it
+themselves. The roster search took one term, and her words are not the
+directory's ("Chiropractic" vs the category "Chiropractor").
+
+- **Admin → Members search takes several terms separated by commas** and shows
+  members matching any of them. `backend/member-search.js` (`searchMembers`)
+  replaced the inline filter in `GET /admin/members`; the Sep 9 plurals and
+  Sep 16 trade forms live there now.
+- It searches every category, the office's Keywords and the website words.
+  Long single words (9+ letters) also match by stem (chiropractic →
+  chiropractor); a word ending in y by its stem (therapy → therapist). Short
+  words are never cut: "medic" found every medicare agent. "non-medical" never
+  counts as "medical".
+- **Every hit says why** (`matched`: "chiropractic → category: Chiropractor"),
+  shown as 🔎 on the roster row and in the CSV's **Matched on** column, with
+  **All categories** beside it. Website words are the noisiest source (about 1
+  in 3 website-only hits on her list were wrong), which is why the reason is
+  always shown: the office deletes rows before sending a list on.
+- On live data her list finds about 91 members. Tests:
+  `member-search-multi.test.mjs`.
+
 ## One mupdf can break the next (Dec 15 2026)
 
 Diana could not publish the November or December newsletter: every try ended
