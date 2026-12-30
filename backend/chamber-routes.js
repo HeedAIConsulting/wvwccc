@@ -29,6 +29,7 @@ import { siteBase, greetingName } from './site-base.js';
 import { eventEmailBlock } from './calendar-links.js';
 import { money, tidyTime, parseAmount } from './display-format.js';
 import * as siteKw from './site-keywords.js';
+import { searchMembers } from './member-search.js';
 import { listOfficeBlocks, unblockOffice } from './email-events.js';
 
 const router = express.Router();
@@ -6343,57 +6344,11 @@ router.get('/admin/members', requireAdmin, async (req, res) => {
   try {
     let { members } = await loadMembersFull();
     if (req.query.status) members = members.filter((m) => (m.status || 'approved') === req.query.status);
-    if (req.query.q) {
-      /* Diana, Sep 9 2026, trying to pull a list of restaurants to invite:
-         she typed "restaurants" and the roster said 2 members. There are 40.
-
-         Two reasons, both here. The categories are stored singular
-         ("Restaurant"), and a substring test means the PLURAL matches nothing —
-         the 2 she saw were businesses with "restaurants" inside their email
-         domain. And only the PRIMARY category was searched, so a caterer who
-         is also a restaurant never showed up.
-
-         So: search every category a member carries, and let a trailing "s"
-         fall off. Both only ever widen the result. */
-      const q = req.query.q.toLowerCase().trim();
-      /* Plurals only, and only the mechanical ones. Every rule strictly ADDS a
-         candidate, so a search can widen but never lose a member it used to
-         find. Checked against all 257 categories on the roster: these three
-         cover every one a plural search was missing.
-           notaries  -> notary     (bakeries, groceries, pharmacies, cemeteries)
-           presses   -> press      (businesses, glasses)
-           restaurants -> restaurant
-         Derivational forms are deliberately NOT guessed — "caterers" will not
-         find "Catering", because turning caterers into cater means guessing at
-         word roots and quietly returning the wrong businesses. The Guide says
-         to use the shortest distinctive word instead. */
-      const alts = [q];
-      if (q.endsWith('ies') && q.length > 4) alts.push(q.slice(0, -3) + 'y');
-      if (q.endsWith('es') && q.length > 4) alts.push(q.slice(0, -2));
-      // Not after another "s": no English plural is made that way, and
-      // "press" -> "pres" quietly dragged in every "Past President".
-      if (q.endsWith('s') && !q.endsWith('ss') && q.length > 3) alts.push(q.slice(0, -1));
-      /* The one derivational pair, added Sep 16 2026. The note above says
-         derivational forms are not guessed, and that still holds for stems in
-         general — but the trade categories (Plumbing, Catering, Roofing) versus
-         the tradesperson the office types (plumber, caterer, roofer) is a real
-         and recurring mismatch, not a guess: Felicia got 3 of the 6 plumbers.
-         -er/-ers and -ing are paired in both directions, so "plumber" returns
-         exactly what "plumbing" returns. The public directory does the same,
-         see tradeForms() in js/chamber.js. */
-      const stem = /ers$/.test(q) ? q.slice(0, -3)
-        : /er$/.test(q) ? q.slice(0, -2)
-        : /ing$/.test(q) ? q.slice(0, -3) : '';
-      if (stem.length >= 4) {
-        for (const f of [stem + 'ing', stem + 'er', stem + 'ers']) if (f !== q) alts.push(f);
-      }
-      members = members.filter((m) => {
-        const hay = [m.name, m.category, m.contactName, m.email, m.neighborhood,
-          ...(Array.isArray(m.categories) ? m.categories : [])]
-          .filter(Boolean).join(' ').toLowerCase();
-        return alts.some((a) => hay.includes(a));
-      });
-    }
+    /* Restaurants (Diana, Sep 9), trade words (Felicia, Sep 16) and several
+       categories at once, separated by commas (Diana, Dec 30): the rules and
+       their history are in backend/member-search.js. Each hit carries
+       `matched`, which the roster and the CSV export show. */
+    if (req.query.q) members = searchMembers(members, req.query.q);
     // Every login on each member — a business can have one per representative
     // (Felicia, Aug 25 2026). Admin-only payload; the public /api/members
     // never carries login emails.

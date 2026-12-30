@@ -262,7 +262,7 @@ window.Admin = (function () {
     { id: 'event-home', t: 'Pick which events show on the homepage (order 1–4)', kw: 'homepage event order featured pick home 1 2 3 4', href: 'events.html', tip: 'Edit an event → check "Show on homepage" and set Home order 1–4. Only picked events show, in your order.' },
     { id: 'directory-pdf', t: 'Create a PDF of the member directory', kw: 'directory pdf print export download roster book', href: 'members.html', sel: '#dirPdfBtn', tip: 'Click "Directory PDF" for a print-ready directory — use your browser\'s Save as PDF.' },
     { id: 'bulk-upload', t: 'Upload new members in bulk (CSV)', kw: 'bulk upload csv import new members monthly chamberware many', href: 'members.html', sel: '#bulkUploadBtn', tip: 'Click "Bulk upload (CSV)", pick the export file, preview, and Import. Existing companies are updated, never duplicated.' },
-    { id: 'member-by-category', t: 'Get a list of just one kind of business (restaurants, salons…)', kw: 'category list restaurants restaurant salon retail filter search just only type of business invite email group mailing list directory of', href: 'members.html', sel: '#memberSearch', tip: 'Type the category in the search box — “restaurant” — then click ⬇ Export CSV. The file holds exactly the members on screen, with their emails, ready to paste into a BCC.' },
+    { id: 'member-by-category', t: 'Get a list of just one kind of business (restaurants, salons…)', kw: 'category list restaurants restaurant salon retail filter search just only type of business invite email group mailing list directory of', href: 'members.html', sel: '#memberSearch', tip: 'Type the category in the search box — “restaurant” — then click ⬇ Export CSV. For several kinds at once, separate them with commas: “massage, chiropractic, gyms”. Each member shows what it matched on (🔎), and the file holds exactly the members on screen, with their emails.' },
     { id: 'csv-export', t: 'Download a member report (CSV — pick columns & join dates)', kw: 'export csv download report members spreadsheet excel column category joindate join date zip filter sort', href: 'members.html', sel: '#csvExportBtn', tip: 'Click "⬇ Export CSV" — pick the columns (category, join date, ZIP…), optionally a joined-date range, and download. The search box and filter narrow what exports.' },
     { id: 'member-view', t: 'Open a member\'s portal view (assist a member)', kw: 'member view login as impersonate password help assist portal', href: 'members.html', sel: '#memberSearch', tip: 'Find the member → "Member view link" gives a 20-minute sign-in link. Open it in a private/incognito window to see exactly what they see.' },
     { id: 'board-manager', t: 'Manage the Board & Leadership page (people, titles, photos)', kw: 'board officers leadership page manage title headshot photo add remove president', href: 'board.html', tip: 'One place to add or remove board members, set officer titles, and upload headshots.' },
@@ -1169,6 +1169,8 @@ window.Admin = (function () {
       await paint();
     }
 
+    // Every category a member carries (up to three), not only the first.
+    const allCategories = (m) => [...new Set([m.category, ...(Array.isArray(m.categories) ? m.categories : [])].filter(Boolean))].join(', ');
     function row(m) {
       const id = esc(m.id);
       const radios = opts.leaderOptions.map((o) => {
@@ -1198,7 +1200,7 @@ window.Admin = (function () {
            <button type="button" data-resetlink2 hidden></button>`
         : `<button type="button" data-createlogin title="This member has no website login yet — create one and email them a set-your-password link" style="cursor:pointer;background:var(--gold,#C9A227);color:var(--green-ink,#143c20);border:none;border-radius:6px;padding:4px 10px;font-size:.8rem;font-weight:700">➕ Create login</button>`;
       return `<tr data-id="${id}">
-        <td><button type="button" data-editname title="Edit this member" style="background:none;border:none;padding:0;font:inherit;font-weight:600;color:var(--green-deep,#1E5631);cursor:pointer;text-align:left">${esc(m.name)}</button>${m.contactName ? `<div style="font-weight:600;color:var(--green-ink,#1b3326);font-size:.85rem">👤 ${esc(m.contactName)}</div>` : ''}<div class="sub">${esc(m.category || '')}${m.neighborhood ? ' · ' + esc(m.neighborhood) : ''}</div>${emailLine}
+        <td><button type="button" data-editname title="Edit this member" style="background:none;border:none;padding:0;font:inherit;font-weight:600;color:var(--green-deep,#1E5631);cursor:pointer;text-align:left">${esc(m.name)}</button>${m.contactName ? `<div style="font-weight:600;color:var(--green-ink,#1b3326);font-size:.85rem">👤 ${esc(m.contactName)}</div>` : ''}<div class="sub">${esc(allCategories(m))}${m.neighborhood ? ' · ' + esc(m.neighborhood) : ''}</div>${m.matched ? `<div class="sub" style="color:var(--green-deep,#1E5631)" title="Why this member is in the search results">🔎 ${esc(m.matched)}</div>` : ''}${emailLine}
           <!-- Lives in the FIRST column on purpose: this table is wider than
                the screen, so anything in the last column is off the right edge
                until you scroll sideways — which is why Felicia reported the
@@ -1650,11 +1652,20 @@ window.Admin = (function () {
        what you see is what you export. */
     const CSV_COLS = [
       ['name', 'Company', true], ['contactName', 'Contact', true], ['email', 'Email', true],
-      ['phone', 'Phone', true], ['category', 'Category', true], ['joinDate', 'Join date', true],
+      ['phone', 'Phone', true], ['category', 'Category', false], ['allCategories', 'All categories', true], ['joinDate', 'Join date', true],
       ['address', 'Address', false], ['city', 'City', false], ['zip', 'ZIP', true],
       ['neighborhood', 'Neighborhood', false], ['website', 'Website', false],
       ['tier', 'Tier', false], ['status', 'Status', false], ['leaderStatus', 'Designation', false],
+      // Diana, Dec 30 2026: a list of several categories for Susan Roberts.
+      // "Matched on" says why each member is in it, so a wrong row is easy to
+      // spot and delete; it is empty when nothing was searched.
+      ['keywords', 'Keywords', false], ['siteKeywords', 'Website words', false], ['matched', 'Matched on', true],
     ];
+    const csvValue = (m, k) => {
+      if (k === 'allCategories') return allCategories(m);
+      const v = m[k];
+      return Array.isArray(v) ? v.join(', ') : v;
+    };
     document.getElementById('csvExportBtn')?.addEventListener('click', () => {
       if (document.querySelector('[data-csv-export]')) return;
       const ov = document.createElement('div');
@@ -1662,7 +1673,7 @@ window.Admin = (function () {
       ov.innerHTML = `<div class="chat-modal__box" style="max-width:560px">
         <button class="chat-modal__x" data-x aria-label="Close" type="button">×</button>
         <h2 style="margin:0 0 4px">Export members to CSV</h2>
-        <p class="sub" style="margin:0 0 12px">The file opens in Excel or Google Sheets. It contains the <strong>${lastLoaded.length} member${lastLoaded.length === 1 ? '' : 's'} currently shown</strong> — use the search box or filter first to narrow it.</p>
+        <p class="sub" style="margin:0 0 12px">The file opens in Excel or Google Sheets. It contains the <strong>${lastLoaded.length} member${lastLoaded.length === 1 ? '' : 's'} currently shown</strong> — use the search box or filter first to narrow it. To get several kinds of business in one file, type them in the search box separated by commas: <em>massage, chiropractic, gyms</em>.</p>
         <div class="sub" style="font-weight:700;margin-bottom:6px">Columns</div>
         <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px 12px">
           ${CSV_COLS.map(([k, label, on]) => `<label style="display:flex;gap:6px;align-items:center;cursor:pointer"><input type="checkbox" data-col="${k}" ${on ? 'checked' : ''}>${label}</label>`).join('')}
@@ -1696,7 +1707,7 @@ window.Admin = (function () {
         const label = (k) => (CSV_COLS.find(([key]) => key === k) || [k, k])[1];
         const cell = (v) => `"${String(v == null ? '' : v).replace(/"/g, '""')}"`;
         const csv = [cols.map(label).map(cell).join(',')]
-          .concat(list.map((m) => cols.map((k) => cell(m[k])).join(',')))
+          .concat(list.map((m) => cols.map((k) => cell(csvValue(m, k))).join(',')))
           .join('\r\n');
         // BOM so Excel reads accents (café, señor) correctly.
         const blob = new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' });

@@ -81,7 +81,9 @@ test('a secondary category counts, not just the primary one', async () => {
       `${m.name} matched on a category it does not carry`);
   }
   assert.ok(hits.every((m) => {
-    const hay = [m.name, m.category, m.contactName, m.email, m.neighborhood, ...(m.categories || [])]
+    // Keywords and website words count since Dec 30 2026 (member-search.js).
+    const hay = [m.name, m.category, m.contactName, m.email, m.neighborhood, ...(m.categories || []),
+      ...(m.keywords || []), ...(m.siteKeywords || [])]
       .filter(Boolean).join(' ').toLowerCase();
     return hay.includes('restaurant');
   }), 'every hit must genuinely mention it somewhere');
