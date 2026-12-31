@@ -29,21 +29,25 @@
       <h2>About Grateful Hearts</h2>
       <p>Grateful Hearts is the Chamber's annual community event honoring the dedication and sacrifice of our local police officers and firefighters. The day brings together members, families, and neighbors for a Fall Family Fair — food, music, activities for kids, and a chance to say "thank you" in person to the men and women who serve our community.</p>
 
-      <div class="card mt-5" style="padding:var(--s-5)">
-        <h3 style="margin-top:0">📅 This year's event</h3>
-        <p><strong>Grateful Hearts — LAPD &amp; LAFD Fundraiser / Fall Family Fair</strong><br>
-        Friday, November 14, 2026 · West Valley · Warner Center<br>
-        <span class="member-tile__meta">Rain date: November 21</span></p>
+      <!-- The next Grateful Hearts comes from the events calendar (Dec 31 2026).
+           This card used to be typed into the page and still read "Friday,
+           November 14, 2026" in December, after the office had put the
+           April 10, 2027 fair on the calendar. Now the office's own Admin ->
+           Events entry is the one place the date lives. -->
+      <div class="card mt-5" style="padding:var(--s-5)" id="ghNext">
+        <h3 style="margin-top:0">📅 Next Grateful Hearts</h3>
+        <p id="ghNextBody" class="member-tile__meta">Looking up the date…</p>
         <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:var(--s-3)">
-          <a class="btn btn--forest" href="../events/index.html">See it on the calendar</a>
-          <a class="btn btn--gold" href="../inquire.html?type=sponsorship">Become a sponsor</a>
+          <a class="btn btn--forest" id="ghNextLink" href="../events/index.html">See it on the calendar</a>
+          <a class="btn btn--gold" href="../donate.html">♥ Donate to Grateful Hearts</a>
+          <a class="btn btn--ghost" href="../inquire.html?type=sponsorship">Become a sponsor</a>
         </div>
       </div>
 
       <h2 style="margin-top:var(--s-7)">How you can help</h2>
       <ul>
-        <li><strong>Sponsor the event</strong> — put your business front and center while supporting a great cause.</li>
-        <li><strong>Donate</strong> — contributions help fund the fair and recognition for our first responders.</li>
+        <li><strong><a href="../inquire.html?type=sponsorship">Sponsor the event</a></strong> — put your business front and center while supporting a great cause.</li>
+        <li><strong><a href="../donate.html">Donate</a></strong> — contributions help fund the fair and recognition for our first responders.</li>
         <li><strong>Volunteer &amp; attend</strong> — bring the family, enjoy the day, and show your gratitude.</li>
       </ul>
       <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:var(--s-4)">
@@ -54,7 +58,30 @@
   </section>
 
   <div data-partial="footer"></div>
-  <script src="../js/partials.js?v=20261102a"></script>
-  <script>ChamberPartials.mount({ active: '', depth: 1, lang: 'en' });</script>
+  <script src="../js/partials.js?v=20261231a"></script>
+  <script src="../js/api-base.js?v=20260818a"></script>
+  <script>
+    ChamberPartials.mount({ active: '', depth: 1, lang: 'en' });
+    (async () => {
+      const body = document.getElementById('ghNextBody');
+      const link = document.getElementById('ghNextLink');
+      const esc = (x) => String(x == null ? '' : x).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+      const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' });
+      try {
+        const r = await fetch(ChamberAPI.url('/api/events'));
+        const all = (await r.json()).events || [];
+        const ev = all.filter((e) => /grateful\s*hearts/i.test(e.title || '') && e.date && (e.endDate || e.date) >= today)
+          .sort((a, b) => (a.date < b.date ? -1 : 1))[0];
+        if (!ev) { body.textContent = 'The next date will be posted on the events calendar.'; return; }
+        const when = new Date(ev.date + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
+        const time = ev.time ? ' · ' + ev.time + (ev.endTime ? ' to ' + ev.endTime : '') : '';
+        const where = [ev.venue, ev.address].filter(Boolean).join(', ');
+        body.className = '';
+        body.innerHTML = `<strong>${esc(when)}${esc(time)}</strong>` + (where ? `<br>${esc(where)}` : '');
+        link.href = '../events/view.html?id=' + encodeURIComponent(ev.id);
+        link.textContent = 'Event details';
+      } catch (e) { body.textContent = 'See the events calendar for the next date.'; }
+    })();
+  </script>
 </body>
 </html>

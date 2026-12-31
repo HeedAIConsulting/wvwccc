@@ -432,6 +432,30 @@ directory's ("Chiropractic" vs the category "Chiropractor").
 - On live data her list finds about 91 members. Tests:
   `member-search-multi.test.mjs`.
 
+## Donate first, from Wendy and the front page (Dec 31 2026)
+
+Diana asked Wendy how to donate to the Chamber and was sent to the West Valley
+Food Pantry, the Salvation Army store and other member nonprofits; she could
+not find the Donate page herself either (it was only in the footer). "It
+shouldn't direct them to the food pantry or other organizations right away
+before us."
+
+- **`backend/chamber-pages.js`** lists the Chamber's own pages (donate,
+  Foundation, Grateful Hearts, pay, join, sponsor, contact, events) with
+  narrow patterns. `/api/concierge` answers a match with that page and **no
+  members**; `/api/explore` returns `pages` first. `chamberPageButtons` in
+  chamber.js shows them as buttons ahead of everything else. "gift baskets",
+  "join a gym", "breakfast spot" must stay member searches: a new pattern needs
+  a test that ordinary searches are unaffected (`donate-wendy-dec31.test.mjs`).
+- The site-wide voice agent (ElevenLabs, `agent_8201kqnjhzyrfpdvtqwgf9e0034y`)
+  has a "DONATING TO THE CHAMBER" section in its prompt saying the same.
+- **♥ Donate is in the header of every page** (`js/partials.js`, next to Pay)
+  and in the home page hero, English and Spanish.
+- **Grateful Hearts reads its date from the calendar**: the card on
+  `community/grateful-hearts.html` shows the next approved event whose title
+  says Grateful Hearts. It had read "November 14, 2026" in December while the
+  office's calendar said April 10, 2027. Never type a date into that page again.
+
 ## One mupdf can break the next (Dec 15 2026)
 
 Diana could not publish the November or December newsletter: every try ended
