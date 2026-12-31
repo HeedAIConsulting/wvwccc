@@ -451,6 +451,9 @@ before us."
   has a "DONATING TO THE CHAMBER" section in its prompt saying the same.
 - **♥ Donate is in the header of every page** (`js/partials.js`, next to Pay)
   and in the home page hero, English and Spanish.
+  Where the nav folds into the ☰ menu (≤1260px, i.e. every phone) it is also
+  in the top bar beside Sign In · Contact (`.top-donate`), which is always
+  visible.
 - **Grateful Hearts reads its date from the calendar**: the card on
   `community/grateful-hearts.html` shows the next approved event whose title
   says Grateful Hearts. It had read "November 14, 2026" in December while the

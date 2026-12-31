@@ -265,6 +265,9 @@ a.member-tile__name:hover { color: var(--green); }
 .site-header__top-actions { display: flex; align-items: center; gap: var(--s-3); }
 .site-header__top-actions a { color: rgba(255,255,255,.85); font-weight: 500; }
 .site-header__top-actions a:hover { color: var(--gold-bright); }
+.site-header__top-actions a.top-donate { color: var(--gold-bright); font-weight: 700; }
+.top-donate, .top-donate-sep { display: none; }
+@media (max-width: 1260px) { .top-donate, .top-donate-sep { display: inline; } }
 @media (max-width: 820px) { .site-header__top-meta { display: none; } }
 
 .site-header__main {
