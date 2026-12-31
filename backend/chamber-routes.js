@@ -17,6 +17,7 @@ import * as llm from './llm.js';
 import * as turnstile from './turnstile.js';
 import * as email from './email.js';
 import { checkPayAllowed, notePayResult, clientIp, verifyTurnstile, turnstileEnabled, guardState, resetPayGuard } from './pay-guard.js';
+import * as payDeclines from './pay-declines.js';
 import { accountLocked, noteLoginFailure, clearLoginFailures, lockoutState, resetLockouts, afterResponse } from './auth-guard.js';
 import { SOCIAL_KEYS, normalizeUrl, sanitizePrimaryImage, sanitizeTeam, buildRewritePrompt, parseRewriteResponse } from './profile-helpers.js';
 import { registerNewsletterImport } from './newsletter-import.js';
@@ -5347,6 +5348,19 @@ router.post('/pay', async (req, res) => {
           ].join('\n'),
         }).catch(() => {});
       }
+      /* One member whose card was refused is not an attack and gets no email
+         here — it is remembered, and becomes one once they have stopped trying
+         with nothing paid since (backend/pay-declines.js). A decline that
+         tripped the breaker is left out: that is card testing, the email above
+         covers it, and there is nobody to call back. */
+      if (!hit.tripped) {
+        payDeclines.recordDecline(repo, {
+          email: b.email, name: [b.firstName, b.lastName].filter(Boolean).join(' ') || b.company,
+          phone: b.phone, what: b.description || b.sku || b.kind,
+          amount: b.amount, kind: b.kind, sku: b.sku,
+          reason: result.responseText || '',
+        }).catch((e) => console.error('[pay-declines] record failed', e.message));
+      }
       return res.status(402).json({ ok: false, error: result.responseText || 'declined', code: result.raw.response });
     }
     // Phone, company, and the full "what this is for" description now ride on
@@ -5375,6 +5389,8 @@ router.post('/pay', async (req, res) => {
       status: 'paid',
     };
     notePayResult(req, true);   // a real sale clears the decline run
+    // ...and settles anything this payer was about to be chased about.
+    payDeclines.clearDeclinesFor(repo, b.email).catch(() => {});
     // The card is ALREADY charged past this point — a logging failure must
     // never bubble up as a payment error (the buyer would retry and get
     // double-charged) and must never leave the office blind. If the insert
@@ -6799,6 +6815,11 @@ router.patch('/admin/leads/:id', requireAdmin, async (req, res) => {
 router.get('/admin/orders', requireAdmin, async (_req, res) => {
   try { res.json({ orders: await repo.listOrders() }); }
   catch (e) { res.status(500).json({ error: 'orders failed' }); }
+  /* The lazy half of the failed-payment sweep. Render puts the service to
+     sleep, so a five-minute timer is not something to rely on by itself;
+     opening the Pay Log is exactly when a decline from overnight matters.
+     After the response, never in front of it. */
+  payDeclines.sweepDeclines(repo).catch((e) => console.error('[pay-declines] sweep failed', e.message));
 });
 
 // Refund from Admin → Payments. NMI only refunds SETTLED charges; anything still
@@ -7041,6 +7062,13 @@ router.post('/admin/site-keywords/run', requireAdmin, async (req, res) => {
     .catch((e) => console.error('[site-keywords] run', e.message));
   res.json({ ok: true, started: true, mode });
 });
+/* Failed card payments: every five minutes, tell the office about any payer
+   who was refused and has since gone quiet (backend/pay-declines.js). The Pay
+   Log route sweeps too, for the stretches when the service is asleep. */
+export function startDeclineSweep() {
+  return payDeclines.startDeclineSweep(repo);
+}
+
 export function startSiteKeywordSchedule() {
   if (process.env.DATABASE_URL) siteKw.repairAccentWords(repo).then((n) => { if (n) console.log('[site-keywords] accent repair', n); }).catch((e) => console.error('[site-keywords] accent repair', e.message));
   return siteKw.scheduleSiteKeywords(repo, async () => (await loadMembersFull()).members);

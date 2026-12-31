@@ -89,7 +89,7 @@ app.get('/healthz', (_req, res) => res.json({ ok: true, ts: Date.now() }));
 app.get('/api/chamber', (_req, res) => res.json({ ok: true, live: true, service: 'wvwccc' }));
 
 // ── API routes (payments, concierge) ──────────────────────
-import chamberRoutes, { sitemapEntries, loadMembersPublic, importFoodWineAlbum, backfillAmbassadorRsvps, startSiteKeywordSchedule } from './backend/chamber-routes.js';
+import chamberRoutes, { sitemapEntries, loadMembersPublic, importFoodWineAlbum, backfillAmbassadorRsvps, startSiteKeywordSchedule, startDeclineSweep } from './backend/chamber-routes.js';
 import { legacyMemberPath } from './backend/legacy-urls.js';
 import { stampGuideHtml } from './backend/guide-meta.js';
 import { loadBizBuzz } from './backend/bizbuzz.js';      // Biz Buzz page can be taken down from Admin   // guide pages stamp their own link-preview tags
@@ -449,5 +449,8 @@ initDb().finally(() => {
     // Search words from member websites: checks a running batch every 15
     // minutes and reads new/changed members monthly (backend/site-keywords.js).
     startSiteKeywordSchedule();
+    // A member whose card was refused and who never came back: the office is
+    // emailed once they have stopped trying (backend/pay-declines.js).
+    startDeclineSweep();
   });
 });
