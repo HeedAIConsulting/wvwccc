@@ -157,6 +157,7 @@ window.ChamberPartials = (function () {
           </div>
         </div>
         <a href="${nv('/help.html')}" ${active==='help'?'class="active"':''}>${t.help}</a>
+        <a href="/donate.html" class="btn btn--ghost-light btn--sm nav-cta" ${active==='donate'?'style="outline:2px solid var(--gold)"':''}>♥ ${L?'Donar':'Donate'}</a>
         <a href="/pay.html" class="btn btn--ghost-light btn--sm nav-cta" ${active==='pay'?'style="outline:2px solid var(--gold)"':''}>💳 ${t.pay}</a>
         <a href="${nv('/join.html')}" class="btn btn--gold btn--sm nav-cta">${t.join}</a>
       </nav>

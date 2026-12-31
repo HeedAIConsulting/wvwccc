@@ -1665,8 +1665,10 @@ window.Chamber = (function () {
         const members = data.members || [];
         panel.innerHTML =
           `<div class="card" style="background:var(--forest,#1f4d3a);color:#fff;padding:14px 16px;margin-bottom:12px"><strong>💬 Wendy:</strong> ${esc(data.answer || '')}</div>` +
+          // A question about the Chamber (donate, join…) gets its page, not the directory.
+          ((data.pages || []).length ? chamberPageButtons(data.pages) :
           (members.length ? `<div class="grid grid-2" style="gap:10px">${members.map(card).join('')}</div>` : '') +
-          `<div class="mt-3"><a class="member-tile__meta" style="text-decoration:underline" href="members/directory.html?q=${encodeURIComponent(q)}">See all directory matches →</a></div>` + wendyExtras(data);
+          `<div class="mt-3"><a class="member-tile__meta" style="text-decoration:underline" href="members/directory.html?q=${encodeURIComponent(q)}">See all directory matches →</a></div>` + wendyExtras(data));
       } catch (err) {
         // graceful fallback: send them to the ranked directory search
         location.href = `members/directory.html?q=${encodeURIComponent(q)}`;
@@ -4278,6 +4280,17 @@ window.Chamber = (function () {
      Under any Ask Wendy answer: the guide sections that fit the question and,
      when the visitor is planning something, the referral request with their
      occasion and needs already ticked. The concierge returns both. */
+  /* The Chamber's own page for a question about the Chamber (donate, join,
+     pay, sponsor, contact…), shown first and as a button (Dec 31 2026: Diana
+     asked Wendy how to donate and was sent to member nonprofits). */
+  function chamberPageButtons(pages) {
+    const L = LANG === 'es';
+    const ok = (u) => typeof u === 'string' && /^\/[\w\-\/.]+(\?[\w=&-]+)?$/.test(u);
+    const btns = (pages || []).filter((p) => ok(p.url)).slice(0, 3).map((p, i) =>
+      `<a class="btn ${i ? 'btn--ghost' : 'btn--gold'} btn--sm" href="${esc(L && ok(p.url_es) ? p.url_es : p.url)}">${esc(p.emoji || '')} ${esc((L && p.title_es) || p.title)} →</a>`);
+    return btns.length ? `<div class="btn-row" style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">${btns.join('')}</div>` : '';
+  }
+
   function wendyExtras(r) {
     const L = LANG === 'es';
     const gbase = L ? '/es/guides/' : '/guides/';
@@ -4290,7 +4303,7 @@ window.Chamber = (function () {
           <span style="flex:1;min-width:200px">${L ? '<strong>¿Está planeando algo?</strong> Cuéntele a la Cámara qué necesita y la oficina lo conectará con los negocios miembros adecuados.' : '<strong>Planning something?</strong> Tell the Chamber what you need and the office will connect you with the right member businesses.'}</span>
           <a class="btn btn--gold btn--sm" href="${L ? '/es' : ''}${esc(r.referral.url)}">${L ? 'Pedir una recomendación →' : 'Request a referral →'}</a>
         </div>` : '';
-    return (links.length ? `<div style="margin-top:12px"><div class="member-tile__meta" style="font-size:.72rem;text-transform:uppercase;letter-spacing:.04em;margin-bottom:6px">${L ? 'En las guías' : 'In the guides'}</div><div class="chips">${links.join('')}</div></div>` : '') + ref;
+    return chamberPageButtons(r.pages) + (links.length ? `<div style="margin-top:12px"><div class="member-tile__meta" style="font-size:.72rem;text-transform:uppercase;letter-spacing:.04em;margin-bottom:6px">${L ? 'En las guías' : 'In the guides'}</div><div class="chips">${links.join('')}</div></div>` : '') + ref;
   }
 
   /* ── Referral request (/referral.html, Nov 2026) ──────────
@@ -4402,10 +4415,12 @@ window.Chamber = (function () {
         </a>`).join('');
       const guides = (r.guides || []).map((g) => `<a class="chip" href="${gbase}${esc(g.slug)}">${esc(g.emoji || '📘')} ${esc((L && g.title_es) || g.title)}</a>`).join('');
       const mem = (r.members || []).slice(0, 6).map((m) => memberTile(m, 0)).join('');
-      out.innerHTML = (secs ? `<h2 style="margin:0 0 var(--s-4)">${L ? 'En las guías' : 'In the guides'}</h2><div class="grid grid-3" style="gap:var(--s-4);margin-bottom:var(--s-5)">${secs}</div>` : '')
+      const pagesTop = chamberPageButtons(r.pages);
+      out.innerHTML = (pagesTop ? `<div style="margin-bottom:var(--s-5)">${pagesTop}</div>` : '')
+        + (secs ? `<h2 style="margin:0 0 var(--s-4)">${L ? 'En las guías' : 'In the guides'}</h2><div class="grid grid-3" style="gap:var(--s-4);margin-bottom:var(--s-5)">${secs}</div>` : '')
         + (guides ? `<div class="chips" style="margin-bottom:var(--s-6)">${guides}</div>` : '')
         + (mem ? `<h2 style="margin:0 0 var(--s-4)">${L ? 'Negocios miembros' : 'Member businesses'}</h2><div class="grid grid-3" style="gap:var(--s-4)">${mem}</div>` : '')
-        + (!secs && !guides && !mem ? `<div class="notice">${L ? 'Nada todavía con esas palabras. Pruebe otras, o pídale a la Cámara una recomendación.' : 'Nothing yet for those words. Try others, or ask the Chamber for a referral.'}</div>` : '')
+        + (!pagesTop && !secs && !guides && !mem ? `<div class="notice">${L ? 'Nada todavía con esas palabras. Pruebe otras, o pídale a la Cámara una recomendación.' : 'Nothing yet for those words. Try others, or ask the Chamber for a referral.'}</div>` : '')
         + wendyExtras({ referral: r.referral });
       out.hidden = false;
     };
@@ -4432,6 +4447,7 @@ window.Chamber = (function () {
         const r = await (await fetch(ChamberAPI.url('/api/concierge'), { method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ q: (L ? q + ' (responde en español)' : q).slice(0, 400), context: 'exploring the West Valley: eat, stay, meet, celebrate, family fun' }) })).json();
         wendy.innerHTML = `<div class="card" style="background:var(--forest,#1f4d3a);color:#fff;padding:14px 16px"><strong>💬 Wendy:</strong> ${esc(r.answer || r.error || '')}</div>`
+          + chamberPageButtons(r.pages)
           + ((r.members || []).length ? `<div class="grid grid-3 mt-3" style="gap:var(--s-4)">${r.members.slice(0, 3).map((m) => memberTile(m, 0)).join('')}</div>` : '');
       } catch (err) {
         wendy.innerHTML = `<p class="member-tile__meta">${L ? 'Wendy no está disponible ahora.' : 'Wendy is unavailable right now.'}</p>`;
@@ -4443,5 +4459,5 @@ window.Chamber = (function () {
     if (sh) sh.innerHTML = shareMenu(document.title.split(' — ')[0], location.origin + location.pathname);
   }
 
-  return { initHome, initEventView, initDirectory, initNewMembers, initProfile, initEvents, initCheckout, initLeadForm, initJobs, initDeals, initCommunity, initNews, initBizBuzz, initBoard, initLeaders, initDining, offerCard, postCard, newsCard, memberTile, eventCard, eventPreviewCard, initLeaderBanner, initGroups, initGroupView, initGallery, initVideos, initAlbumView, initPayPortal, initAmbassadors, initFeaturedSlot, joinCtaHtml, mountJoinCta, initGuides, initGuideView, initRealEstate, initReferral, initExplore, wendyExtras, getJSON, esc };
+  return { initHome, initEventView, initDirectory, initNewMembers, initProfile, initEvents, initCheckout, initLeadForm, initJobs, initDeals, initCommunity, initNews, initBizBuzz, initBoard, initLeaders, initDining, offerCard, postCard, newsCard, memberTile, eventCard, eventPreviewCard, initLeaderBanner, initGroups, initGroupView, initGallery, initVideos, initAlbumView, initPayPortal, initAmbassadors, initFeaturedSlot, joinCtaHtml, mountJoinCta, initGuides, initGuideView, initRealEstate, initReferral, initExplore, wendyExtras, chamberPageButtons, getJSON, esc };
 })();

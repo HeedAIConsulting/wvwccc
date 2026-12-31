@@ -30,6 +30,7 @@ import { eventEmailBlock } from './calendar-links.js';
 import { money, tidyTime, parseAmount } from './display-format.js';
 import * as siteKw from './site-keywords.js';
 import { searchMembers } from './member-search.js';
+import { chamberPages } from './chamber-pages.js';
 import { listOfficeBlocks, unblockOffice } from './email-events.js';
 
 const router = express.Router();
@@ -5777,11 +5778,12 @@ export async function exploreSearch(q, { members: limitMembers = 8 } = {}) {
   const all = (await loadMembersPublic()).members;
   const found = searchGuides(readGuides(), all, q);
   const ranked = rankMembers(all, expand(q).join(' ') || q, limitMembers);
-  return { q, ...found, members: ranked.map(exploreMember), referral: referralFor(q) };
+  // The Chamber's own pages lead (Dec 31 2026): see chamber-pages.js.
+  return { q, pages: chamberPages(q), ...found, members: ranked.map(exploreMember), referral: referralFor(q) };
 }
 router.get('/explore', async (req, res) => {
   const q = String(req.query.q || '').trim().slice(0, 200);
-  if (!q) return res.json({ q: '', guides: [], sections: [], members: [], referral: { suggest: false } });
+  if (!q) return res.json({ q: '', pages: [], guides: [], sections: [], members: [], referral: { suggest: false } });
   try {
     const n = Math.max(1, Math.min(12, parseInt(req.query.limit, 10) || 8));
     res.set('Cache-Control', 'public, max-age=60');
@@ -5796,6 +5798,15 @@ router.post('/concierge', async (req, res) => {
   // echoed back, so the visitor only ever sees their own question.
   const context = String((req.body && req.body.context) || '').trim().slice(0, 200);
   if (!q) return res.status(400).json({ error: 'Ask a question, e.g. "Who can cater a 50-person event in Tarzana?"' });
+  /* A question about the Chamber itself is answered with the Chamber's page
+     and no member businesses (Diana, Dec 31 2026: asked how to donate to the
+     Chamber, Wendy sent her to the food pantry). See chamber-pages.js. */
+  const pages = chamberPages(q);
+  if (pages.length) {
+    const es = /responde en espa/i.test(q);
+    return res.json({ answer: es ? pages[0].answer_es : pages[0].answer, members: [], pages, provider: 'pages',
+      guides: [], sections: [], referral: { suggest: false } });
+  }
   try {
     const all = (await loadMembersPublic()).members;
     // Nov 2026: Wendy also points to the guide section that fits and, when the
