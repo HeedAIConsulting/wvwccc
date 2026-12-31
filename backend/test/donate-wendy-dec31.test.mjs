@@ -91,3 +91,11 @@ test('Grateful Hearts takes its date from the events calendar, not from the page
   assert.match(html, /grateful\\s\*hearts/);
   assert.match(html, /js\/api-base\.js/);
 });
+
+test('on phones and tablets Donate is in the always-visible top bar', () => {
+  const partials = read('js/partials.js');
+  const top = partials.slice(partials.indexOf('site-header__top-actions'), partials.indexOf('lang-switch'));
+  assert.match(top, /href="\/donate\.html" class="top-donate"/);
+  assert.match(read('css/chamber.css'), /@media \(max-width: 1260px\) \{ \.top-donate, \.top-donate-sep \{ display: inline; \} \}/,
+    'shown exactly where the nav collapses into the menu button');
+});

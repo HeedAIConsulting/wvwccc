@@ -45,5 +45,9 @@ test('calendar columns share the width whatever the titles', () => {
   const css = read('css/chamber.css');
   assert.match(css, /\.cal-grid \{ display: grid; grid-template-columns: repeat\(7, minmax\(0, 1fr\)\);/);
   assert.match(css, /\.cal-cell \{[^}]*min-width: 0; \}/);
-  for (const f of ['events/index.html', 'index.html']) assert.match(read(f), /chamber\.css\?v=20261130a/, f);
+  // The fix shipped in chamber.css?v=20261130a; any later version carries it.
+  for (const f of ['events/index.html', 'index.html']) {
+    const v = (read(f).match(/chamber\.css\?v=(\d{8}[a-z]?)/) || [])[1] || '';
+    assert.ok(v >= '20261130a', `${f} loads chamber.css ${v}`);
+  }
 });

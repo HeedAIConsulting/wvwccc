@@ -88,6 +88,10 @@ window.ChamberPartials = (function () {
         <span style="color:rgba(255,255,255,.3)">·</span>
         <a href="${nv('/contact.html')}">${t.contact}</a>
         <span style="color:rgba(255,255,255,.3)">·</span>
+        <!-- Phones and tablets hide the nav behind the menu button, so Donate
+             also sits up here where it is always visible (Diana, Dec 31 2026). -->
+        <a href="/donate.html" class="top-donate">♥ ${L?'Donar':'Donate'}</a>
+        <span class="top-donate-sep" style="color:rgba(255,255,255,.3)">·</span>
         <span class="lang-switch">
           <a href="/index.html" class="${!L?'active':''}">EN</a>
           <a href="/es/index.html" class="${L?'active':''}">ES</a>
