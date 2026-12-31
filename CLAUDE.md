@@ -704,6 +704,47 @@ scenario, the fifth is the member's way back in.
 - **`/api/link-preview?url=`** fetches an arbitrary URL server-side and the
   scanner touched it. Not examined.
 
+## A member tried to pay and could not (Dec 31 2026)
+
+`backend/pay-declines.js`. The decline branch of `/api/pay` has always written
+the attempt to the Pay Log, and the breaker emails the office when declines look
+like card testing. Between the two there was nothing: one member, one refused
+card, one Pay Log row nobody watches. December found seven, about **$3,875** — a
+$1,100 sponsorship, a $725 and two $575 memberships, a $400 sponsorship over four
+tries, a $100, and a $400 renewal refused twice on Dec 31. All 402s, i.e. real
+issuer declines — nothing on our side turned them away.
+
+**None of the payers are named in any committed file, on purpose.** Who was
+refused and for how much is in Admin → Pay Log for the office to read; a declined
+card says something about a member's own finances, so it does not go in a commit
+message, a comment or this file. Name the amount and the date, never the member.
+
+- **It waits before it emails.** Most declines are a member fumbling an expiry
+  and getting it right a minute later: four payers in those same three weeks
+  declined once and paid on the retry, the slowest after 8
+  minutes. Alerting on the first decline would have been wrong 4 times in 11, and
+  an alert that wrong is one the office stops reading. A decline becomes an email
+  only after `GRACE_MS` (15 min, `PAY_DECLINE_GRACE_MIN`) of quiet with nothing
+  paid since. **Do not make it immediate.**
+- **The clock runs from the LAST attempt**, so somebody still trying is never
+  interrupted — one email once they have given up, naming every attempt.
+- Keyed payer + item + amount, so a run at the same payment is one record and one
+  email. Dec 10's 175 attempts shared one name, address and $1.00 sku, so they
+  would fold into a single record; a decline that **trips the breaker is not
+  recorded at all** (that email covers it and there is nobody to call back).
+- An approval clears that payer by address, and the sweep also forgives anyone
+  with a `paid` order **since the first decline of the run** — not since any time:
+  the Dec 31 payer had bought a $35 breakfast ticket two days earlier, and
+  comparing against any payment ever made would have hidden the whole case.
+- In the database (settings `payDeclinesPending`), unlike the breaker's
+  in-memory counters: a decline at 9pm has to still be there in the morning.
+  Swept on a 5-minute timer **and** lazily when Admin → Pay Log loads, because
+  Render sleeps — same reason as the Clarity poll on the MVP project.
+- Off with `PAY_DECLINE_ALERTS=off`. Goes to `notifyTo()` like the receipt
+  alerts; it is an internal office alert, so it ships on.
+- Tests: `backend/test/pay-declines.test.mjs` (17, no network). The second is the
+  retry-succeeds case that makes it safe to ship.
+
 ## One-time migrations
 
 Data corrections run once, keyed by a settings marker
